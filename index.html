@@ -39,6 +39,9 @@
             <div class="export-wrap">
               <button id="btn-export" class="toolbar-export" type="button" title="导出">导出 ▾</button>
               <div id="export-menu" class="export-menu hidden">
+                <button id="save-as" class="export-item" type="button" title="另存为 (⌘⇧S)">另存为…</button>
+                <button id="btn-history" class="export-item" type="button">历史版本…</button>
+                <div class="export-sep"></div>
                 <button id="export-html" class="export-item" type="button">导出 HTML</button>
                 <button id="export-pdf" class="export-item" type="button">导出 PDF</button>
               </div>
@@ -68,12 +71,19 @@
         </header>
 
         <main class="content">
-          <div id="editor" class="editor-pane"></div>
+          <div id="edit-view" class="edit-view">
+            <nav id="edit-outline" class="outline empty"></nav>
+            <div id="editor" class="editor-pane"></div>
+          </div>
           <div id="read-view" class="read-view hidden">
             <nav id="outline" class="outline"></nav>
             <div id="preview" class="preview-pane markdown-body"></div>
           </div>
         </main>
+        <footer class="statusbar">
+          <span id="stat-sel" class="stat-sel hidden"></span>
+          <span id="stat-words"></span>
+        </footer>
 
         <!-- 查找/替换弹窗（右上角浮层，⌘F 唤起） -->
         <div id="find-popup" class="find-popup hidden">

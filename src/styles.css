@@ -874,3 +874,323 @@ body {
     margin: 16mm;
   }
 }
+
+/* 另存为与导出项之间的分隔线 */
+.export-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+
+/* 未命名（未保存）文档条目：置顶，副标题标注"未保存" */
+.recent-item.draft {
+  padding-right: 10px;
+  cursor: default;
+}
+
+.recent-item.draft .recent-path {
+  direction: ltr;
+  color: var(--accent);
+  opacity: 0.8;
+}
+
+/* 找不到的最近记录：变灰，副标题写"找不到 · 原目录" */
+.recent-item.missing .recent-name {
+  color: var(--text-muted);
+  opacity: 0.7;
+}
+
+.recent-item.missing .recent-path {
+  direction: ltr;
+  opacity: 0.8;
+}
+
+/* 同名文件候选弹窗 */
+.picker-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 300;
+}
+
+.picker {
+  width: min(460px, calc(100vw - 48px));
+  max-height: min(420px, calc(100vh - 80px));
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.25);
+  padding: 14px;
+}
+
+.picker-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 8px;
+}
+
+.picker-list {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.picker-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  border-radius: 7px;
+  padding: 8px 10px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.picker-item:hover,
+.picker-item:focus-visible {
+  background: var(--btn-hover);
+  outline: none;
+}
+
+.picker-item .recent-path {
+  direction: ltr;
+}
+
+.picker-cancel {
+  align-self: flex-end;
+  margin-top: 10px;
+  padding: 5px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--btn-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* 底部轻提示 */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translate(-50%, 8px);
+  max-width: min(560px, calc(100vw - 48px));
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgba(30, 30, 32, 0.92);
+  color: #fff;
+  font-size: 12.5px;
+  line-height: 1.5;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  z-index: 400;
+  overflow-wrap: anywhere;
+}
+
+.toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* ---------- 编辑模式：大纲 + 编辑器两栏 ---------- */
+.edit-view {
+  display: flex;
+  height: 100%;
+}
+
+.edit-view .editor-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* ---------- 底部状态栏：字数 / 阅读时间 / 选中字数 ---------- */
+.statusbar {
+  flex: 0 0 auto;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  padding: 0 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-chrome);
+  font-size: 11.5px;
+  color: var(--text-muted);
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-sel {
+  color: var(--accent);
+}
+
+/* ---------- 从 Finder 拖入图片时的落点提示 ---------- */
+.main-col.drop-hover .content {
+  outline: 2px dashed var(--accent);
+  outline-offset: -6px;
+  border-radius: 8px;
+}
+
+/* ---------- 阅读模式本地图片 ---------- */
+.markdown-body img.img-loading {
+  min-height: 40px;
+  min-width: 80px;
+  background: var(--bg-chrome);
+}
+
+.markdown-body img.img-missing {
+  min-height: 40px;
+  min-width: 120px;
+  border: 1px dashed var(--border);
+}
+
+/* ---------- 列表项选中态（历史版本、⌘P 共用） ---------- */
+.picker-item.active,
+.history-item.active {
+  background: var(--btn-hover);
+}
+
+.picker-item.active .recent-name,
+.history-item.active .recent-name {
+  color: var(--accent);
+}
+
+/* ---------- 历史版本弹窗：左列表 + 右预览 ---------- */
+.picker.history-box {
+  width: min(820px, calc(100vw - 48px));
+  height: min(560px, calc(100vh - 80px));
+  max-height: none;
+}
+
+.history-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
+}
+
+.history-list {
+  flex: 0 0 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.history-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  border-radius: 7px;
+  padding: 8px 10px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.history-item:hover,
+.history-item:focus-visible {
+  background: var(--btn-hover);
+  outline: none;
+}
+
+.history-meta {
+  direction: ltr;
+}
+
+.history-preview {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-chrome);
+  font-family: "SF Mono", ui-monospace, monospace;
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+.history-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.history-hint {
+  flex: 1 1 auto;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.history-footer .picker-cancel {
+  margin-top: 0;
+}
+
+.history-restore {
+  padding: 5px 14px;
+  border: none;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* ---------- ⌘P 快速切换：靠上显示的搜索框 ---------- */
+.picker-overlay.quick-overlay {
+  align-items: flex-start;
+  padding-top: 72px;
+}
+
+.picker.quick-box {
+  width: min(560px, calc(100vw - 48px));
+  max-height: min(460px, calc(100vh - 120px));
+  padding: 10px;
+}
+
+.quick-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 12px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-chrome);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+
+.quick-input:focus {
+  border-color: var(--accent);
+}
+
+.quick-list .recent-empty {
+  padding: 12px 10px;
+}
+
+/* 窗口较窄时，编辑模式的大纲让位给正文 */
+@media (max-width: 900px) {
+  .edit-view .outline {
+    display: none;
+  }
+}

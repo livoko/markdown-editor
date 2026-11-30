@@ -21,19 +21,27 @@ import githubLight from "highlight.js/styles/github.css?inline";
 import githubDark from "highlight.js/styles/github-dark.css?inline";
 
 import { invoke } from "@tauri-apps/api/core";
-import { open, save, ask, message } from "@tauri-apps/plugin-dialog";
+import { open, save, message } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 
 // ---------- 应用状态 ----------
 let currentFilePath: string | null = null; // 当前文件绝对路径，null = 未保存的新文件
 let isDirty = false; // 是否有未保存的修改
 let loadingContent = false; // 程序化写入内容时置 true，避免误判为"用户修改"
 let mode: "edit" | "read" = "edit";
+let untitledSeq = 1; // 未命名文档序号："未命名 1"、"未命名 2"…
+let lastDir: string | null = null; // 最近一次打开/保存的文件所在目录，新建文件默认放这里
+// 当前文件是"新建"出来的：打字自动保存；autoRename 为 true 时还会按标题/首行自动改文件名
+let isAutoFile = false;
+let autoRename = false;
+let lastAutoStem: string | null = null; // 上次按内容算出的文件名（不含 .md），没变就不重复改名
 
 const RECENT_MAX = 10;
 let recent: string[] = []; // 最近打开的文件路径列表（最新在前）
+const missing = new Set<string>(); // 最近列表里已找不到的路径（变灰显示，不自动删除）
 
 // ---------- 国际化 ----------
 type Lang = "zh" | "en";
@@ -56,11 +64,29 @@ const I18N = {
     removeRecent: "从最近列表移除",
     appName: "Markdown 编辑器",
     unsavedTitle: "未保存的修改",
-    unsavedDiscard: "当前文件有未保存的修改，是否放弃并继续？",
-    unsavedClose: "当前文件有未保存的修改，确定要关闭吗？",
+    unsavedPrompt: "“{name}”有未保存的修改，要先保存吗？",
+    unsavedHint: "不保存的话，这些修改会丢失。",
+    btnSave: "保存",
+    btnDontSave: "不保存",
+    btnCancel: "取消",
+    unsavedTag: "未保存",
+    missingTag: "找不到",
+    missingTitle: "找不到文件",
+    missingPrompt: "“{name}”已不在原来的位置，也没有搜到同名文件。\n\n原位置：{dir}",
+    btnRelocate: "重新定位…",
+    btnRemoveRecent: "从列表移除",
+    pickTitle: "找到 {n} 个同名文件，选择要打开的一个",
+    foundMoved: "文件已移动，已在新位置找到：{dir}",
+    searching: "正在查找文件…",
+    saveAs: "另存为…",
+    draftTitle: "恢复草稿",
+    draftPrompt: "发现上次没有保存的草稿“{name}”（{time}），要恢复吗？",
+    btnRestore: "恢复",
+    btnDiscard: "丢弃",
     errorTitle: "错误",
     openFail: "打开文件失败：",
     saveFail: "保存文件失败：",
+    createFail: "新建文件失败：",
     mdFilter: "Markdown",
     switchTo: "Switch to English",
     langLabel: "EN",
@@ -78,7 +104,22 @@ const I18N = {
     exportLabel: "导出",
     exportHtml: "导出 HTML",
     exportPdf: "导出 PDF",
-    copyAll: "复制全文",
+    copyAll: "复制全文（贴到钉钉文档、邮件等会保留格式）",
+    history: "历史版本…",
+    historyTitle: "历史版本",
+    historyNone: "这个文件还没有历史版本。保存过之后才会有。",
+    historyRestore: "恢复此版本",
+    historyRestored: "已恢复到 {time} 的版本，按 ⌘Z 可撤销",
+    historyHint: "恢复前会先把当前内容也存一份历史",
+    statChars: "{n} 字",
+    statMinutes: "约 {m} 分钟读完",
+    statSelected: "已选 {n} 字",
+    imgNeedSave: "请先保存文档，再插入图片",
+    imgFail: "图片保存失败：",
+    imgInserted: "已插入 {n} 张图片，存放在 assets 文件夹",
+    dropOnlyImages: "只能拖入图片，其他文件已忽略",
+    quickPlaceholder: "输入文件名查找…（↑↓ 选择，回车打开）",
+    quickEmpty: "没有匹配的文件",
     copied: "已复制",
   },
   en: {
@@ -99,11 +140,29 @@ const I18N = {
     removeRecent: "Remove from recent",
     appName: "Markdown Editor",
     unsavedTitle: "Unsaved changes",
-    unsavedDiscard: "This file has unsaved changes. Discard and continue?",
-    unsavedClose: "This file has unsaved changes. Close anyway?",
+    unsavedPrompt: "Do you want to save the changes to “{name}”?",
+    unsavedHint: "Your changes will be lost if you don't save them.",
+    btnSave: "Save",
+    btnDontSave: "Don't Save",
+    btnCancel: "Cancel",
+    unsavedTag: "Unsaved",
+    missingTag: "Not found",
+    missingTitle: "File not found",
+    missingPrompt: "“{name}” is no longer at its original location, and no file with the same name was found.\n\nOriginal location: {dir}",
+    btnRelocate: "Locate…",
+    btnRemoveRecent: "Remove from list",
+    pickTitle: "Found {n} files with this name. Choose one to open",
+    foundMoved: "File was moved. Found it at: {dir}",
+    searching: "Looking for the file…",
+    saveAs: "Save As…",
+    draftTitle: "Restore draft",
+    draftPrompt: "An unsaved draft “{name}” from {time} was found. Restore it?",
+    btnRestore: "Restore",
+    btnDiscard: "Discard",
     errorTitle: "Error",
     openFail: "Failed to open file: ",
     saveFail: "Failed to save file: ",
+    createFail: "Failed to create file: ",
     mdFilter: "Markdown",
     switchTo: "切换为中文",
     langLabel: "中",
@@ -121,7 +180,22 @@ const I18N = {
     exportLabel: "Export",
     exportHtml: "Export HTML",
     exportPdf: "Export PDF",
-    copyAll: "Copy all",
+    copyAll: "Copy all (keeps formatting when pasted into docs or email)",
+    history: "Version History…",
+    historyTitle: "Version History",
+    historyNone: "No history for this file yet. Versions are kept after you save.",
+    historyRestore: "Restore this version",
+    historyRestored: "Restored the version from {time}. Press ⌘Z to undo.",
+    historyHint: "The current content is saved to history before restoring",
+    statChars: "{n} words",
+    statMinutes: "~{m} min read",
+    statSelected: "{n} selected",
+    imgNeedSave: "Save the document before inserting images",
+    imgFail: "Failed to save image: ",
+    imgInserted: "Inserted {n} image(s) into the assets folder",
+    dropOnlyImages: "Only images can be dropped; other files were ignored",
+    quickPlaceholder: "Type a file name… (↑↓ to select, Enter to open)",
+    quickEmpty: "No matching files",
     copied: "Copied",
   },
 } as const;
@@ -173,6 +247,10 @@ const themeCompartment = new Compartment();
 
 const editorParent = document.getElementById("editor")!;
 const readViewEl = document.getElementById("read-view")!;
+const editViewEl = document.getElementById("edit-view")!;
+const editOutlineEl = document.getElementById("edit-outline")!;
+const statusWordsEl = document.getElementById("stat-words")!;
+const statusSelEl = document.getElementById("stat-sel")!;
 const previewEl = document.getElementById("preview")!;
 const outlineEl = document.getElementById("outline")!;
 const recentListEl = document.getElementById("recent-list")!;
@@ -202,11 +280,7 @@ try {
   appWindow = null;
 }
 
-const editor = new EditorView({
-  parent: editorParent,
-  state: EditorState.create({
-    doc: "",
-    extensions: [
+const editorExtensions = [
       basicSetup,
       markdown({ codeLanguages: languages }),
       EditorView.lineWrapping,
@@ -224,6 +298,15 @@ const editor = new EditorView({
         ])
       ),
       themeCompartment.of([]), // 主题由 applyTheme 动态注入
+      // 粘贴图片：存到文档旁 assets/ 并插入链接
+      EditorView.domEventHandlers({
+        paste: (e) => handlePasteImages(e),
+      }),
+      // 编辑模式大纲与底部字数：内容变了重建，光标/选区变了更新
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged) scheduleDocMeta();
+        else if (update.selectionSet) updateStats();
+      }),
       EditorView.updateListener.of((update) => {
         if (update.docChanged && !loadingContent) {
           setDirty(true);
@@ -232,6 +315,13 @@ const editor = new EditorView({
       // 让 ⌘S 在编辑器聚焦时也能触发保存
       keymap.of([
         {
+          key: "Shift-Mod-s",
+          run: () => {
+            saveFileAs();
+            return true;
+          },
+        },
+        {
           key: "Mod-s",
           run: () => {
             saveFile();
@@ -239,9 +329,13 @@ const editor = new EditorView({
           },
         },
       ]),
-    ],
-  }),
+];
+
+const editor = new EditorView({
+  parent: editorParent,
+  state: EditorState.create({ doc: "", extensions: editorExtensions }),
 });
+let isDarkTheme = false;
 
 // ---------- 内容读写 ----------
 function getContent(): string {
@@ -250,22 +344,86 @@ function getContent(): string {
 
 function setContent(text: string) {
   loadingContent = true;
-  editor.dispatch({
-    changes: { from: 0, to: editor.state.doc.length, insert: text },
-  });
+  // 换成全新的 EditorState：撤销历史一并清空，避免 ⌘Z 退回到上一个文件的内容
+  editor.setState(EditorState.create({ doc: text, extensions: editorExtensions }));
+  editor.dispatch({ effects: themeCompartment.reconfigure(isDarkTheme ? oneDark : []) });
+  if (!findPopup.classList.contains("hidden")) syncQuery(); // 查找弹窗开着时，在新内容里重新匹配
   loadingContent = false;
+  scheduleDocMeta(0);
 }
 
 // ---------- 脏标记 ----------
 function setDirty(dirty: boolean) {
   isDirty = dirty;
-  saveBtn.classList.toggle("is-dirty", dirty); // 保存按钮随未保存状态点亮
+  // 保存按钮随未保存状态点亮；从没存过的新文档也算未保存
+  saveBtn.classList.toggle("is-dirty", dirty || !currentFilePath);
   updateWindowTitle();
+  if (!dirty || loadingContent) return;
+  if (isAutoFile) scheduleAutoSave();
+  else if (!currentFilePath) materializeUntitled();
+}
+
+// 正文里第一个标题（只看前 100 行），用来给未命名文档起名
+function firstHeading(): string | null {
+  const doc = editor.state.doc;
+  const max = Math.min(doc.lines, 100);
+  for (let i = 1; i <= max; i++) {
+    const m = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(doc.line(i).text);
+    if (m) {
+      const text = m[1].replace(/[*_`~]|!?\[([^\]]*)\]\([^)]*\)/g, (_, link) => link ?? "").trim();
+      if (text) return text;
+    }
+  }
+  return null;
+}
+
+function todayStamp(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+}
+
+// 什么都没写时的默认名：未命名_20261130
+function untitledName(): string {
+  return `${t().untitled}_${todayStamp()}`;
+}
+
+// 第一行非空文字的前 20 个字（去掉 #、>、-、1. 、[ ] 等 Markdown 标记）
+function firstLineSnippet(): string | null {
+  const doc = editor.state.doc;
+  const max = Math.min(doc.lines, 100);
+  for (let i = 1; i <= max; i++) {
+    const text = doc
+      .line(i)
+      .text.replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)*/, "")
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/[*_`~<>]/g, "")
+      .trim();
+    if (text) return Array.from(text).slice(0, 20).join("").trim();
+  }
+  return null;
+}
+
+// 按内容起的文件名（不含 .md）：有标题用标题，否则用首行前几个字，都没有用"未命名_日期"
+function contentStem(): string {
+  const raw = firstHeading() ?? firstLineSnippet();
+  const clean = (raw ?? "").replace(/[\/\\:*?"<>|\n\r\t]/g, "-").replace(/^\.+/, "").trim();
+  return Array.from(clean).slice(0, 60).join("").trim() || untitledName();
 }
 
 function fileDisplayName(): string {
-  if (!currentFilePath) return t().untitled;
-  return currentFilePath.split("/").pop() || currentFilePath;
+  if (currentFilePath) return baseName(currentFilePath);
+  return contentStem();
+}
+
+// 保存对话框里的默认文件名：去掉文件名里不能用的字符，过长截断
+function suggestedFileName(): string {
+  return `${contentStem()}.md`;
+}
+
+function dirOf(path: string): string {
+  const i = path.lastIndexOf("/");
+  return i > 0 ? path.slice(0, i) : "/";
 }
 
 function updateWindowTitle() {
@@ -274,12 +432,16 @@ function updateWindowTitle() {
   const title = `${isDirty ? "• " : ""}${name} — ${t().appName}`;
   document.title = title;
   appWindow?.setTitle(title).catch(() => {});
+  // 侧边栏里的未命名条目跟着标题实时改名
+  const draftName = recentListEl.querySelector(".recent-item.draft .recent-name");
+  if (draftName) draftName.textContent = name;
 }
 
 // ---------- 阅读预览 ----------
 function renderPreview() {
   previewEl.innerHTML = md.render(getContent());
   buildOutline();
+  loadLocalImages(previewEl);
 }
 
 // 手动平滑滚动（WKWebView 对 scrollIntoView smooth 支持不稳，自己实现更可靠）
@@ -344,11 +506,11 @@ function switchMode(next: "edit" | "read") {
   if (isRead) renderPreview();
 
   readViewEl.classList.toggle("hidden", !isRead);
-  editorParent.classList.toggle("hidden", isRead);
+  editViewEl.classList.toggle("hidden", isRead);
   if (isRead) findPopup.classList.add("hidden"); // 阅读模式关闭查找弹窗
 
   // 新显示的面板淡入（重启动画：先移除再强制重排再加）
-  const showEl = isRead ? readViewEl : editorParent;
+  const showEl = isRead ? readViewEl : editViewEl;
   showEl.classList.remove("pane-enter");
   void showEl.offsetWidth;
   showEl.classList.add("pane-enter");
@@ -364,21 +526,163 @@ function toggleMode() {
 }
 
 // ---------- 未保存守卫 ----------
+// 返回 true 表示可以继续（已保存或选择不保存），false 表示取消
 async function guardUnsaved(): Promise<boolean> {
+  if (isAutoFile) {
+    await flushAutoSave();
+    return !isDirty; // 写入失败时停下，不丢内容
+  }
   if (!isDirty) return true;
-  return await ask(t().unsavedDiscard, {
-    title: t().unsavedTitle,
-    kind: "warning",
-  });
+  const s = t();
+  const result = await message(
+    `${s.unsavedPrompt.replace("{name}", fileDisplayName())}\n\n${s.unsavedHint}`,
+    {
+      title: s.unsavedTitle,
+      kind: "warning",
+      buttons: { yes: s.btnSave, no: s.btnDontSave, cancel: s.btnCancel },
+    }
+  );
+  if (result === s.btnSave || result === "Yes") {
+    await saveFile();
+    return !isDirty; // 保存对话框被取消或写入失败时，不继续
+  }
+  if (result === s.btnDontSave || result === "No") {
+    if (!currentFilePath) await clearDraft(); // 主动放弃的草稿不再提示恢复
+    return true;
+  }
+  return false;
 }
 
 // ---------- 文件操作 ----------
+// 新建：直接在上一个文件所在的文件夹里建好"未命名_日期.md"，之后打字自动保存、按标题自动改名
 async function newFile() {
+  // 当前就是刚新建、还没写字的文件：不再重复建，光标放回编辑区即可
+  if (isAutoFile && currentFilePath && editor.state.doc.length === 0) {
+    switchMode("edit");
+    return;
+  }
   if (!(await guardUnsaved())) return;
-  currentFilePath = null;
+  const dir = defaultDir();
+  let path: string;
+  try {
+    path = await invoke<string>("create_new_file", { dir, stem: untitledName() });
+  } catch (e) {
+    await message(t().createFail + e, { title: t().errorTitle, kind: "error" });
+    return;
+  }
+  await leaveAutoFile(path);
+  currentFilePath = path;
+  isAutoFile = true;
+  autoRename = true;
+  lastAutoStem = untitledName();
+  lastDir = dirOf(path);
   setContent("");
   setDirty(false);
-  switchMode("edit");
+  addRecent(path); // 新文件出现在左侧列表顶部并高亮
+  switchMode("edit"); // 进入编辑模式并把光标放进编辑区
+}
+
+// 新文件放哪：当前文件所在文件夹 → 上次用过的文件夹 → 最近列表第一个文件的文件夹；都没有时由后端用"文稿"
+function defaultDir(): string | null {
+  if (currentFilePath) return dirOf(currentFilePath);
+  if (lastDir) return lastDir;
+  return recent[0] ? dirOf(recent[0]) : null;
+}
+
+// 启动时的空白文档开始打字：在默认文件夹里落盘成文件，之后和新建的文件一样自动保存
+let materializing = false;
+async function materializeUntitled() {
+  if (materializing || currentFilePath) return;
+  materializing = true;
+  try {
+    const stem = contentStem();
+    const path = await invoke<string>("create_new_file", { dir: defaultDir(), stem });
+    currentFilePath = path;
+    isAutoFile = true;
+    autoRename = true;
+    lastAutoStem = stem;
+    lastDir = dirOf(path);
+    addRecent(path);
+    clearDraft();
+    scheduleAutoSave();
+  } catch {
+    scheduleDraftSave(); // 建不了文件（如非 Tauri 环境）就退回草稿暂存
+  } finally {
+    materializing = false;
+  }
+}
+
+// 离开一个新建的文件时：一个字没写就把空文件清掉，免得文件夹里堆满空的"未命名"
+async function leaveAutoFile(nextPath: string | null) {
+  if (!isAutoFile || !currentFilePath || currentFilePath === nextPath) return;
+  cancelAutoSave();
+  const old = currentFilePath;
+  isAutoFile = false;
+  autoRename = false;
+  if (editor.state.doc.length === 0) {
+    const removed = await invoke<boolean>("remove_if_empty", { path: old }).catch(() => false);
+    if (removed) removeRecent(old);
+  }
+}
+
+// ---------- 新建文件的自动保存与自动改名 ----------
+let autoSaveTimer: number | undefined;
+let autoSaving: Promise<void> | null = null;
+
+function cancelAutoSave() {
+  if (autoSaveTimer !== undefined) clearTimeout(autoSaveTimer);
+  autoSaveTimer = undefined;
+}
+
+function scheduleAutoSave() {
+  cancelAutoSave();
+  autoSaveTimer = window.setTimeout(() => {
+    autoSaveTimer = undefined;
+    flushAutoSave();
+  }, 600);
+}
+
+async function flushAutoSave(): Promise<void> {
+  cancelAutoSave();
+  while (autoSaving) await autoSaving; // 等上一次写完，避免两次写入/改名交错
+  if (!isAutoFile || !currentFilePath || !isDirty) return;
+  autoSaving = (async () => {
+    // 1. 内容决定的文件名变了就先改名（只在还没手动命名时）
+    if (autoRename) {
+      const stem = contentStem();
+      if (stem !== lastAutoStem) {
+        try {
+          const from = currentFilePath!;
+          const to = await invoke<string>("rename_file", { from, stem });
+          lastAutoStem = stem;
+          if (to !== from) {
+            invoke("move_history", { from, to }).catch(() => {});
+            currentFilePath = to;
+            recent = recent.map((p) => (p === from ? to : p));
+            persistRecent();
+            renderRecent();
+            updateWindowTitle();
+          }
+        } catch {
+          /* 改名失败不影响保存，下次再试 */
+        }
+      }
+    }
+    // 2. 写入内容；写的过程中又有新输入就保持未保存并再排一次
+    const content = getContent();
+    try {
+      await invoke("write_file", { path: currentFilePath, contents: content });
+      if (getContent() === content) setDirty(false);
+      else scheduleAutoSave();
+    } catch (e) {
+      await message(t().saveFail + e, { title: t().errorTitle, kind: "error" });
+    }
+  })();
+  try {
+    await autoSaving;
+  } finally {
+    autoSaving = null;
+  }
 }
 
 async function openFile() {
@@ -391,16 +695,23 @@ async function openFile() {
   await loadPath(selected);
 }
 
-async function loadPath(path: string) {
+async function loadPath(path: string, keepMode = false) {
   try {
     const text = await invoke<string>("read_file", { path });
+    if (!currentFilePath) cancelDraftSave(); // 离开未命名文档：停掉还没落盘的草稿写入
+    await leaveAutoFile(path);
     currentFilePath = path;
+    lastDir = dirOf(path);
     setContent(text);
     setDirty(false);
-    switchMode("read"); // 打开文件默认进入阅读模式
+    switchMode(keepMode ? mode : "read"); // 打开文件默认进入阅读模式；重新读取时保持当前模式
     addRecent(path);
   } catch (e) {
-    removeRecent(path); // 文件读取失败（可能已被删/移走），从最近列表移除
+    // 读取失败不再从列表删除：标成"找不到"，之后点它可以再找回
+    if (recent.includes(path)) {
+      missing.add(path);
+      renderRecent();
+    }
     await message(t().openFail + e, { title: t().errorTitle, kind: "error" });
   }
 }
@@ -414,23 +725,124 @@ async function saveFile() {
 }
 
 async function saveFileAs() {
+  const dir = currentFilePath ? dirOf(currentFilePath) : lastDir ?? (recent[0] ? dirOf(recent[0]) : null);
+  const name = currentFilePath ? baseName(currentFilePath) : suggestedFileName();
   const path = await save({
-    defaultPath: currentFilePath ?? `${t().untitled}.md`,
+    defaultPath: dir ? `${dir}/${name}` : name,
     filters: [{ name: t().mdFilter, extensions: ["md", "markdown"] }],
   });
   if (!path) return; // 用户取消
-  currentFilePath = path;
   await writePath(path);
 }
 
-async function writePath(path: string) {
+// 写入成功后才切换当前文件路径，失败时标题仍显示原来的文件
+async function writePath(path: string): Promise<boolean> {
   try {
-    await invoke("write_file", { path, contents: getContent() });
-    setDirty(false);
-    addRecent(path);
+    await invoke("write_file", { path, contents: getContent(), manual: true });
   } catch (e) {
     await message(t().saveFail + e, { title: t().errorTitle, kind: "error" });
+    return false;
   }
+  const wasUntitled = !currentFilePath;
+  if (path !== currentFilePath) {
+    // 另存为 = 手动命名：不再自动改名、自动保存，按普通文件处理
+    cancelAutoSave();
+    isAutoFile = false;
+    autoRename = false;
+  }
+  currentFilePath = path;
+  lastDir = dirOf(path);
+  setDirty(false);
+  addRecent(path);
+  if (wasUntitled) clearDraft();
+  return true;
+}
+
+// ---------- 未命名草稿：自动暂存，防误关/崩溃丢内容 ----------
+type Draft = { content: string; seq: number; savedAt: number };
+let draftTimer: number | undefined;
+
+function cancelDraftSave() {
+  if (draftTimer !== undefined) clearTimeout(draftTimer);
+  draftTimer = undefined;
+}
+
+function scheduleDraftSave() {
+  cancelDraftSave();
+  draftTimer = window.setTimeout(() => {
+    draftTimer = undefined;
+    if (currentFilePath || !isDirty) return;
+    const content = getContent();
+    if (!content.trim()) {
+      clearDraft();
+      return;
+    }
+    const draft: Draft = { content, seq: untitledSeq, savedAt: Date.now() };
+    invoke("save_draft", { json: JSON.stringify(draft) }).catch(() => {
+      try {
+        localStorage.setItem("draft", JSON.stringify(draft));
+      } catch {
+        /* 忽略 */
+      }
+    });
+  }, 800);
+}
+
+async function clearDraft() {
+  cancelDraftSave();
+  await invoke("clear_draft").catch(() => {});
+  try {
+    localStorage.removeItem("draft");
+  } catch {
+    /* 忽略 */
+  }
+}
+
+async function loadDraft(): Promise<Draft | null> {
+  let raw: string | null = null;
+  try {
+    raw = await invoke<string | null>("load_draft");
+  } catch {
+    raw = localStorage.getItem("draft"); // 非 Tauri 环境回退
+  }
+  if (!raw) return null;
+  try {
+    const d = JSON.parse(raw) as Draft;
+    return typeof d.content === "string" && d.content.trim() ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+// 启动时有草稿就询问是否恢复；返回 true 表示已恢复
+async function offerDraftRestore(): Promise<boolean> {
+  const draft = await loadDraft();
+  if (!draft) return false;
+  const s = t();
+  const firstLine = /^\s{0,3}#{1,6}\s+(.+)$/m.exec(draft.content)?.[1]?.trim();
+  const name = firstLine || `${s.untitled} ${draft.seq}`;
+  const time = new Date(draft.savedAt).toLocaleString(lang === "zh" ? "zh-CN" : "en-US", {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const result = await message(s.draftPrompt.replace("{name}", name).replace("{time}", time), {
+    title: s.draftTitle,
+    kind: "info",
+    buttons: { ok: s.btnRestore, cancel: s.btnDiscard },
+  });
+  if (result === s.btnRestore || result === "Ok") {
+    untitledSeq = draft.seq || 1;
+    currentFilePath = null;
+    setContent(draft.content);
+    setDirty(true);
+    renderRecent();
+    switchMode("edit");
+    return true;
+  }
+  clearDraft();
+  return false;
 }
 
 // ---------- 最近打开 ----------
@@ -442,6 +854,190 @@ async function loadRecent() {
     recent = JSON.parse(localStorage.getItem("recent") || "[]");
   }
   renderRecent();
+  refreshRecent(); // 启动时检查一遍：被移动的自动跟上，找不到的标出来
+}
+
+// ---------- 文件移动后的找回 ----------
+type RecentStatus = { path: string; newPath: string | null; exists: boolean };
+
+async function resolvePaths(list: string[]): Promise<RecentStatus[] | null> {
+  try {
+    return await invoke<RecentStatus[]>("resolve_recent", { list });
+  } catch {
+    return null; // 非 Tauri 环境
+  }
+}
+
+// 把列表里的旧路径换成新路径；当前打开的就是它时一并更新，避免自动保存在旧位置重新建出文件
+function replaceRecentPath(from: string, to: string) {
+  invoke("move_history", { from, to }).catch(() => {}); // 历史版本跟着文件走
+  recent = recent.filter((p) => p !== to).map((p) => (p === from ? to : p));
+  missing.delete(from);
+  missing.delete(to);
+  if (currentFilePath === from) {
+    currentFilePath = to;
+    lastDir = dirOf(to);
+    updateWindowTitle();
+  }
+  persistRecent();
+  renderRecent();
+}
+
+// 检查整个最近列表（启动时、切回窗口时）
+let refreshing = false;
+async function refreshRecent() {
+  if (refreshing || recent.length === 0) return;
+  refreshing = true;
+  try {
+    const result = await resolvePaths(recent);
+    if (!result) return;
+    missing.clear();
+    let moved: string | null = null;
+    for (const r of result) {
+      if (r.newPath) {
+        replaceRecentPath(r.path, r.newPath);
+        if (r.path === currentFilePath || r.newPath === currentFilePath) moved = r.newPath;
+      } else if (!r.exists) {
+        missing.add(r.path);
+      }
+    }
+    renderRecent();
+    if (moved) showToast(t().foundMoved.replace("{dir}", parentDir(moved)));
+  } finally {
+    refreshing = false;
+  }
+}
+
+// 为失效路径找新位置：书签 → Spotlight 同名搜索（多个让用户选）→ 重新定位 / 移除。返回找到的新路径
+async function findMoved(path: string, status?: RecentStatus | null): Promise<string | null> {
+  const s = t();
+  // 1. 书签：同一磁盘上的移动、改名
+  if (status?.newPath) {
+    replaceRecentPath(path, status.newPath);
+    showToast(s.foundMoved.replace("{dir}", parentDir(status.newPath)));
+    return status.newPath;
+  }
+  // 2. Spotlight 按文件名搜
+  showToast(s.searching);
+  let candidates: string[] = [];
+  try {
+    candidates = await invoke<string[]>("search_by_name", { name: baseName(path) });
+  } catch {
+    /* 非 Tauri 环境 */
+  }
+  hideToast();
+  let found: string | null = null;
+  if (candidates.length === 1) found = candidates[0];
+  else if (candidates.length > 1) {
+    found = await pickCandidate(candidates);
+    if (!found) return null; // 取消：保持"找不到"
+  }
+  if (found) {
+    replaceRecentPath(path, found);
+    showToast(s.foundMoved.replace("{dir}", parentDir(found)));
+    return found;
+  }
+  // 3. 都没找到：重新定位 / 从列表移除 / 取消
+  missing.add(path);
+  renderRecent();
+  const result = await message(
+    s.missingPrompt.replace("{name}", baseName(path)).replace("{dir}", dirOf(path)),
+    {
+      title: s.missingTitle,
+      kind: "warning",
+      buttons: { yes: s.btnRelocate, no: s.btnRemoveRecent, cancel: s.btnCancel },
+    }
+  );
+  if (result === s.btnRelocate || result === "Yes") {
+    const selected = await open({
+      multiple: false,
+      defaultPath: lastDir ?? undefined,
+      filters: [{ name: t().mdFilter, extensions: ["md", "markdown", "txt"] }],
+    });
+    if (typeof selected !== "string") return null;
+    replaceRecentPath(path, selected);
+    return selected;
+  }
+  if (result === s.btnRemoveRecent || result === "No") {
+    missing.delete(path);
+    removeRecent(path);
+  }
+  return null;
+}
+
+// 多个同名文件时的候选列表（自制弹窗）；返回选中的路径，取消返回 null
+function pickCandidate(paths: string[]): Promise<string | null> {
+  return new Promise((resolve) => {
+    const overlay = document.createElement("div");
+    overlay.className = "picker-overlay";
+    const box = document.createElement("div");
+    box.className = "picker";
+    box.setAttribute("role", "dialog");
+    const title = document.createElement("div");
+    title.className = "picker-title";
+    title.textContent = t().pickTitle.replace("{n}", String(paths.length));
+    const list = document.createElement("div");
+    list.className = "picker-list";
+    const done = (v: string | null) => {
+      document.removeEventListener("keydown", onKey, true);
+      overlay.remove();
+      resolve(v);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        done(null);
+      }
+    };
+    paths.forEach((p) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "picker-item";
+      btn.title = p;
+      const n = document.createElement("span");
+      n.className = "recent-name";
+      n.textContent = baseName(p);
+      const d = document.createElement("span");
+      d.className = "recent-path";
+      d.textContent = parentDir(p);
+      btn.append(n, d);
+      btn.addEventListener("click", () => done(p));
+      list.appendChild(btn);
+    });
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "picker-cancel";
+    cancel.textContent = t().btnCancel;
+    cancel.addEventListener("click", () => done(null));
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) done(null);
+    });
+    box.append(title, list, cancel);
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+    document.addEventListener("keydown", onKey, true);
+    (list.firstElementChild as HTMLElement | null)?.focus();
+  });
+}
+
+// 轻提示：底部居中，几秒后自动消失
+let toastEl: HTMLElement | null = null;
+let toastTimer: number | undefined;
+function showToast(text: string) {
+  if (!toastEl) {
+    toastEl = document.createElement("div");
+    toastEl.className = "toast";
+    toastEl.setAttribute("role", "status");
+    document.body.appendChild(toastEl);
+  }
+  toastEl.textContent = text;
+  toastEl.classList.add("show");
+  if (toastTimer !== undefined) clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(hideToast, 3500);
+}
+function hideToast() {
+  toastEl?.classList.remove("show");
 }
 
 async function persistRecent() {
@@ -482,6 +1078,22 @@ function renderRecent() {
   recentListEl.innerHTML = "";
   recentClearBtn.classList.toggle("hidden", recent.length === 0);
 
+  // 当前是没存过的新文档：在列表顶部放一个高亮的未命名条目，标明正在编辑什么
+  if (!currentFilePath) {
+    const item = document.createElement("div");
+    item.className = "recent-item draft active";
+    const name = document.createElement("span");
+    name.className = "recent-name";
+    name.textContent = fileDisplayName();
+    const tag = document.createElement("span");
+    tag.className = "recent-path";
+    tag.textContent = t().unsavedTag;
+    item.append(name, tag);
+    item.addEventListener("click", () => switchMode("edit"));
+    recentListEl.appendChild(item);
+    if (recent.length === 0) return;
+  }
+
   if (recent.length === 0) {
     const empty = document.createElement("div");
     empty.className = "recent-empty";
@@ -494,6 +1106,8 @@ function renderRecent() {
     const item = document.createElement("div");
     item.className = "recent-item";
     if (path === currentFilePath) item.classList.add("active");
+    const isMissing = missing.has(path);
+    if (isMissing) item.classList.add("missing");
     item.title = path; // 悬停显示完整路径
 
     const name = document.createElement("span");
@@ -502,7 +1116,7 @@ function renderRecent() {
 
     const dir = document.createElement("span");
     dir.className = "recent-path";
-    dir.textContent = parentDir(path);
+    dir.textContent = isMissing ? `${t().missingTag} · ${parentDir(path)}` : parentDir(path);
 
     const remove = document.createElement("button");
     remove.className = "recent-remove";
@@ -521,7 +1135,25 @@ function renderRecent() {
 
 // 从最近列表打开：先做未保存守卫，再加载
 async function openRecent(path: string) {
-  if (path === currentFilePath) return; // 已是当前文件
+  // 先确认文件还在原处；不在就找回（书签 → Spotlight → 重新定位），找不到则停下
+  const [status] = (await resolvePaths([path])) ?? [];
+  if (status && (status.newPath || !status.exists)) {
+    const wasCurrent = path === currentFilePath;
+    const found = await findMoved(path, status);
+    if (!found) return;
+    if (wasCurrent) {
+      if (!isDirty) await loadPath(found, true);
+      return;
+    }
+    path = found;
+  } else if (status?.exists && missing.delete(path)) {
+    renderRecent();
+  }
+  if (path === currentFilePath) {
+    // 再次点击当前文件：没有未保存修改时从磁盘重新读取（文件可能在外部被改过），保持当前模式
+    if (!isDirty) await loadPath(path, true);
+    return;
+  }
   if (!(await guardUnsaved())) return;
   await loadPath(path);
 }
@@ -668,7 +1300,7 @@ ${md.render(getContent())}
 function exportBaseName(): string {
   return currentFilePath
     ? baseName(currentFilePath).replace(/\.(md|markdown|txt)$/i, "")
-    : t().untitled;
+    : suggestedFileName().replace(/\.md$/, "");
 }
 
 async function exportHtml() {
@@ -711,25 +1343,46 @@ function closeExportMenu() {
 // ---------- 复制全文（Markdown 源码，两种模式都可用） ----------
 let copiedTimer: number | undefined;
 
+// 复制时剪贴板里同时放两份：text/html（带格式，贴到钉钉文档/邮件保留排版）和 text/plain（Markdown 原文）
 async function copyAll() {
   const text = getContent();
+  const html = buildRichHtml(text);
+  let done = false;
+  const onCopy = (e: ClipboardEvent) => {
+    if (!e.clipboardData) return;
+    e.clipboardData.setData("text/html", html);
+    e.clipboardData.setData("text/plain", text);
+    e.preventDefault();
+    done = true;
+  };
+  // 用临时选区触发一次系统复制，在 copy 事件里换成我们准备好的两份内容（WKWebView 下最稳）
+  const ta = document.createElement("textarea");
+  ta.value = text || " ";
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  document.addEventListener("copy", onCopy);
   try {
-    await navigator.clipboard.writeText(text);
+    document.execCommand("copy");
   } catch {
-    // 回退：隐藏 textarea + execCommand（旧 WebView 或非安全上下文）
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    document.body.appendChild(ta);
-    ta.select();
-    try {
-      document.execCommand("copy");
-    } catch {
-      /* 忽略 */
-    }
-    document.body.removeChild(ta);
+    /* 下面回退 */
   }
+  document.removeEventListener("copy", onCopy);
+  document.body.removeChild(ta);
+  if (!done) {
+    try {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          "text/html": new Blob([html], { type: "text/html" }),
+          "text/plain": new Blob([text], { type: "text/plain" }),
+        }),
+      ]);
+    } catch {
+      await navigator.clipboard.writeText(text).catch(() => {});
+    }
+  }
+  editor.focus();
   // 成功反馈：切绿色对勾 + tooltip，1.5s 后还原
   copyBtn.classList.add("copied");
   copyBtn.title = t().copied;
@@ -772,6 +1425,10 @@ function applyLang() {
   // 导出菜单
   exportBtn.textContent = `${s.exportLabel} ▾`;
   exportBtn.title = s.exportLabel;
+  document.getElementById("save-as")!.textContent = s.saveAs;
+  document.getElementById("btn-history")!.textContent = s.history;
+  updateStats();
+  document.getElementById("save-as")!.title = `${s.saveAs} (⌘⇧S)`;
   document.getElementById("export-html")!.textContent = s.exportHtml;
   document.getElementById("export-pdf")!.textContent = s.exportPdf;
   if (!copyBtn.classList.contains("copied")) copyBtn.title = s.copyAll;
@@ -802,6 +1459,7 @@ const hljsStyle = document.createElement("style");
 document.head.appendChild(hljsStyle);
 
 function applyTheme(dark: boolean) {
+  isDarkTheme = dark;
   editor.dispatch({
     effects: themeCompartment.reconfigure(dark ? oneDark : []),
   });
@@ -883,6 +1541,14 @@ copyBtn.addEventListener("click", copyAll);
 
 // 导出菜单
 exportBtn.addEventListener("click", toggleExportMenu);
+document.getElementById("btn-history")!.addEventListener("click", () => {
+  closeExportMenu();
+  openHistory();
+});
+document.getElementById("save-as")!.addEventListener("click", () => {
+  closeExportMenu();
+  saveFileAs();
+});
 document.getElementById("export-html")!.addEventListener("click", exportHtml);
 document.getElementById("export-pdf")!.addEventListener("click", exportPdf);
 document.addEventListener("click", (e) => {
@@ -897,8 +1563,12 @@ langToggle.addEventListener("click", toggleLang);
 // 全局快捷键
 window.addEventListener("keydown", (e) => {
   if (!(e.metaKey || e.ctrlKey)) return;
+  if (e.defaultPrevented) return; // 编辑器快捷键已处理（如 ⌘S），避免重复保存
   const k = e.key.toLowerCase();
-  if (k === "n") {
+  if (k === "s" && e.shiftKey) {
+    e.preventDefault();
+    saveFileAs();
+  } else if (k === "n") {
     e.preventDefault();
     newFile();
   } else if (k === "o") {
@@ -913,32 +1583,42 @@ window.addEventListener("keydown", (e) => {
   } else if (k === "\\") {
     e.preventDefault();
     toggleSidebar();
+  } else if (k === "p" && !e.shiftKey) {
+    e.preventDefault();
+    openQuickSwitch();
   }
 });
 
 // 关闭窗口时提醒未保存
 appWindow
   ?.onCloseRequested(async (event) => {
+    if (isAutoFile) {
+      await flushAutoSave(); // 新建的文件：把最后几个字存好；空文件清掉
+      if (isDirty) return event.preventDefault();
+      await leaveAutoFile(null);
+      return;
+    }
     if (!isDirty) return;
-    const discard = await ask(t().unsavedClose, {
-      title: t().unsavedTitle,
-      kind: "warning",
-    });
-    if (!discard) event.preventDefault();
+    if (!(await guardUnsaved())) event.preventDefault(); // 保存 / 不保存 / 取消
   })
   .catch(() => {});
 
 // ---------- 文件关联：从 Finder 双击打开 ----------
 // 运行中被要求打开文件（app 已开着）；非 Tauri 环境 listen 会 reject，忽略即可
 listen<string>("open-file", async (e) => {
-  if (e.payload) await loadPath(e.payload);
+  if (!e.payload) return;
+  await openRecent(e.payload); // 与点击最近列表同一套逻辑：有未保存修改时先询问
 }).catch(() => {});
 
 // 冷启动：取出启动时挂起的待打开文件
 async function loadPendingFileOnStartup() {
+  const restored = await offerDraftRestore();
   try {
     const pending = await invoke<string | null>("take_pending_file");
-    if (pending) await loadPath(pending);
+    if (!pending) return;
+    // 已恢复草稿时不顶掉它，把 Finder 要打开的文件放进最近列表，点一下即可打开
+    if (restored) addRecent(pending);
+    else await loadPath(pending);
   } catch {
     /* 忽略：非 Tauri 环境或无待打开文件 */
   }
@@ -985,6 +1665,597 @@ try {
 // 初始状态就位后再开启过渡动画，避免启动闪动
 setTimeout(() => appEl.classList.add("anim-ready"), 60);
 applyLang(); // 应用语言（内部会刷新标题/最近列表/收起按钮）
+setDirty(false); // 启动时是未命名新文档：保存按钮点亮
 editor.focus();
 loadRecent();
 loadPendingFileOnStartup();
+
+// 切回窗口时检查最近列表（文件常在 Finder 里被移动）；2 秒内只查一次
+let lastFocusCheck = 0;
+window.addEventListener("focus", () => {
+  const now = Date.now();
+  if (now - lastFocusCheck < 2000) return;
+  lastFocusCheck = now;
+  refreshRecent();
+});
+
+
+// =====================================================================
+// 编辑模式大纲 + 底部字数统计
+// =====================================================================
+let docMetaTimer: number | undefined;
+function scheduleDocMeta(delay = 250) {
+  if (docMetaTimer !== undefined) clearTimeout(docMetaTimer);
+  docMetaTimer = window.setTimeout(() => {
+    docMetaTimer = undefined;
+    buildEditOutline();
+    updateStats();
+  }, delay);
+}
+
+type EditHeading = { line: number; level: number; text: string };
+let editHeadings: EditHeading[] = [];
+
+// 扫描 ATX 标题（# ~ ####），跳过代码块里的 #
+function scanHeadings(): EditHeading[] {
+  const doc = editor.state.doc;
+  const out: EditHeading[] = [];
+  let fence: string | null = null;
+  for (let i = 1; i <= doc.lines; i++) {
+    const text = doc.line(i).text;
+    const f = /^\s{0,3}(`{3,}|~{3,})/.exec(text);
+    if (f) {
+      if (!fence) fence = f[1][0];
+      else if (f[1][0] === fence) fence = null;
+      continue;
+    }
+    if (fence) continue;
+    const m = /^\s{0,3}(#{1,4})\s+(.+?)\s*#*\s*$/.exec(text);
+    if (m) {
+      const clean = m[2].replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`~]/g, "").trim();
+      if (clean) out.push({ line: i, level: m[1].length, text: clean });
+    }
+  }
+  return out;
+}
+
+function buildEditOutline() {
+  editHeadings = scanHeadings();
+  editOutlineEl.innerHTML = "";
+  if (editHeadings.length === 0) {
+    editOutlineEl.classList.add("empty");
+    return;
+  }
+  editOutlineEl.classList.remove("empty");
+  const title = document.createElement("div");
+  title.className = "outline-title";
+  title.textContent = t().outline;
+  editOutlineEl.appendChild(title);
+  editHeadings.forEach((h) => {
+    const a = document.createElement("a");
+    a.textContent = h.text;
+    a.className = `lvl-${h.level}`;
+    a.dataset.line = String(h.line);
+    a.addEventListener("click", () => {
+      const ln = Math.min(h.line, editor.state.doc.lines);
+      const from = editor.state.doc.line(ln).from;
+      editor.dispatch({
+        selection: { anchor: from },
+        effects: EditorView.scrollIntoView(from, { y: "start", yMargin: 16 }),
+      });
+      editor.focus();
+      markEditOutlineActive();
+    });
+    editOutlineEl.appendChild(a);
+  });
+  markEditOutlineActive();
+}
+
+// 高亮编辑区当前可见位置所在的标题
+function markEditOutlineActive() {
+  if (!editHeadings.length) return;
+  const top = editor.lineBlockAtHeight(editor.scrollDOM.scrollTop + 8).from;
+  const topLine = editor.state.doc.lineAt(top).number;
+  let current: EditHeading | null = null;
+  for (const h of editHeadings) {
+    if (h.line <= topLine) current = h;
+    else break;
+  }
+  editOutlineEl.querySelectorAll("a.active").forEach((a) => a.classList.remove("active"));
+  if (current) {
+    const link = editOutlineEl.querySelector<HTMLElement>(`a[data-line="${current.line}"]`);
+    link?.classList.add("active");
+  }
+}
+editor.scrollDOM.addEventListener("scroll", () => markEditOutlineActive(), { passive: true });
+
+// 字数：中日韩文字每个算 1 字，英文/数字按词计；去掉 Markdown 标记和链接地址
+function countWords(text: string): { total: number; minutes: number } {
+  const plain = text
+    .replace(/```[^\n]*\n/g, "\n")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/[#>*_`~|=\-]+/g, " ");
+  const cjkRe = /[㐀-鿿豈-﫿぀-ヿ가-힯]/g;
+  const cjk = (plain.match(cjkRe) || []).length;
+  const words = (plain.replace(cjkRe, " ").match(/[A-Za-z0-9]+(?:['’.][A-Za-z0-9]+)*/g) || []).length;
+  const total = cjk + words;
+  const minutes = total === 0 ? 0 : Math.max(1, Math.round(cjk / 400 + words / 200));
+  return { total, minutes };
+}
+
+function updateStats() {
+  const s = t();
+  const fmt = (n: number) => n.toLocaleString(lang === "zh" ? "zh-CN" : "en-US");
+  const { total, minutes } = countWords(getContent());
+  statusWordsEl.textContent =
+    s.statChars.replace("{n}", fmt(total)) + (minutes ? ` · ${s.statMinutes.replace("{m}", String(minutes))}` : "");
+  const sel = editor.state.selection.main;
+  if (!sel.empty && mode === "edit") {
+    const n = countWords(editor.state.sliceDoc(sel.from, sel.to)).total;
+    statusSelEl.textContent = s.statSelected.replace("{n}", fmt(n));
+    statusSelEl.classList.remove("hidden");
+  } else {
+    statusSelEl.classList.add("hidden");
+  }
+}
+
+// =====================================================================
+// 复制为富文本：给 HTML 加内联样式，贴到其他编辑器里表格、代码块也有样子
+// =====================================================================
+function buildRichHtml(text: string): string {
+  const box = document.createElement("div");
+  box.innerHTML = md.render(text);
+  const style = (sel: string, css: string) =>
+    box.querySelectorAll<HTMLElement>(sel).forEach((el) => el.setAttribute("style", css));
+  style("table", "border-collapse:collapse;margin:8px 0;");
+  style("th", "border:1px solid #d0d7de;padding:6px 12px;background:#f6f8fa;font-weight:600;text-align:left;");
+  style("td", "border:1px solid #d0d7de;padding:6px 12px;");
+  style("pre", "background:#f6f8fa;padding:12px;border-radius:6px;white-space:pre-wrap;font-family:Menlo,monospace;font-size:13px;");
+  box.querySelectorAll<HTMLElement>("code").forEach((el) => {
+    if (el.parentElement?.tagName !== "PRE")
+      el.setAttribute("style", "background:#f0f1f3;padding:1px 4px;border-radius:4px;font-family:Menlo,monospace;font-size:0.9em;");
+  });
+  style("blockquote", "margin:8px 0;padding:0 12px;border-left:4px solid #d0d7de;color:#57606a;");
+  // 代码高亮的 class 在别处没有样式，去掉避免干扰
+  box.querySelectorAll("pre code span").forEach((el) => el.removeAttribute("class"));
+  return `<meta charset="utf-8"><div>${box.innerHTML}</div>`;
+}
+
+// =====================================================================
+// 图片：粘贴 / 拖入时存到文档旁 assets/；阅读模式加载本地图片
+// =====================================================================
+async function ensureDocPath(): Promise<string | null> {
+  if (!currentFilePath) await materializeUntitled();
+  if (!currentFilePath) {
+    showToast(t().imgNeedSave);
+    return null;
+  }
+  return currentFilePath;
+}
+
+function imageStamp(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+function mdImageLink(rel: string): string {
+  return /[\s()<>]/.test(rel) ? `![](<${rel}>)` : `![](${rel})`;
+}
+
+function fileToBase64(f: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ""));
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(f);
+  });
+}
+
+function insertAt(pos: number, text: string) {
+  editor.dispatch({
+    changes: { from: pos, insert: text },
+    selection: { anchor: pos + text.length },
+    scrollIntoView: true,
+  });
+  if (mode === "read") renderPreview();
+}
+
+function handlePasteImages(e: ClipboardEvent): boolean {
+  const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
+  if (files.length === 0) return false; // 不是图片，交给编辑器默认粘贴
+  e.preventDefault();
+  (async () => {
+    const doc = await ensureDocPath();
+    if (!doc) return;
+    const stem = baseName(doc).replace(/\.(md|markdown|txt)$/i, "");
+    const links: string[] = [];
+    for (const [i, f] of files.entries()) {
+      const ext = (f.type.split("/")[1] || "png").replace("jpeg", "jpg").replace("svg+xml", "svg");
+      const name = `${stem}-${imageStamp()}${files.length > 1 ? `-${i + 1}` : ""}.${ext}`;
+      try {
+        const rel = await invoke<string>("save_image", { docPath: doc, fileName: name, dataBase64: await fileToBase64(f) });
+        links.push(mdImageLink(rel));
+      } catch (err) {
+        await message(t().imgFail + err, { title: t().errorTitle, kind: "error" });
+      }
+    }
+    if (links.length) {
+      insertAt(editor.state.selection.main.head, links.join("\n"));
+      showToast(t().imgInserted.replace("{n}", String(links.length)));
+    }
+  })();
+  return true;
+}
+
+// 从 Finder 拖入：Tauri 在窗口层拦截拖放，给的是文件路径
+const mainColEl = document.querySelector<HTMLElement>(".main-col")!;
+try {
+  getCurrentWebview()
+    .onDragDropEvent(async (event) => {
+      const p = event.payload;
+      if (p.type === "enter" || p.type === "over") {
+        mainColEl.classList.add("drop-hover");
+        return;
+      }
+      mainColEl.classList.remove("drop-hover");
+      if (p.type !== "drop" || !p.paths.length) return;
+      const doc = await ensureDocPath();
+      if (!doc) return;
+      // 落点换算成编辑器位置；阅读模式或落在编辑区外就插在光标处
+      let pos = editor.state.selection.main.head;
+      if (mode === "edit") {
+        const ratio = window.devicePixelRatio || 1;
+        const at = editor.posAtCoords({ x: p.position.x / ratio, y: p.position.y / ratio });
+        if (at !== null) pos = editor.state.doc.lineAt(at).to;
+      }
+      const links: string[] = [];
+      let skipped = 0;
+      for (const src of p.paths) {
+        try {
+          links.push(mdImageLink(await invoke<string>("copy_image", { docPath: doc, src })));
+        } catch (err) {
+          if (String(err) === "not-image") skipped++;
+          else await message(t().imgFail + err, { title: t().errorTitle, kind: "error" });
+        }
+      }
+      if (links.length) {
+        const prefix = pos > 0 && editor.state.sliceDoc(pos - 1, pos) !== "\n" ? "\n" : "";
+        insertAt(pos, prefix + links.join("\n"));
+      }
+      if (skipped) showToast(t().dropOnlyImages);
+      else if (links.length) showToast(t().imgInserted.replace("{n}", String(links.length)));
+    })
+    .catch(() => {});
+} catch {
+  /* 非 Tauri 环境 */
+}
+
+// 阅读模式：本地图片（相对路径 / 绝对路径 / file://）从磁盘读出来再显示
+const imageCache = new Map<string, string>();
+function resolveLocalSrc(src: string): string | null {
+  if (/^(https?:|data:|blob:|mailto:)/i.test(src)) return null;
+  let p: string;
+  try {
+    p = decodeURI(src.replace(/^file:\/\//i, ""));
+  } catch {
+    p = src;
+  }
+  p = p.split(/[?#]/)[0];
+  if (!p.startsWith("/")) {
+    if (!currentFilePath) return null;
+    p = `${dirOf(currentFilePath)}/${p}`;
+  }
+  const parts: string[] = [];
+  for (const seg of p.split("/")) {
+    if (seg === "" || seg === ".") continue;
+    if (seg === "..") parts.pop();
+    else parts.push(seg);
+  }
+  return "/" + parts.join("/");
+}
+
+function imageMime(path: string): string {
+  const ext = path.split(".").pop()?.toLowerCase() ?? "";
+  if (ext === "svg") return "image/svg+xml";
+  if (ext === "jpg") return "image/jpeg";
+  return `image/${ext}`;
+}
+
+function loadLocalImages(root: HTMLElement) {
+  root.querySelectorAll<HTMLImageElement>("img").forEach((img) => {
+    const path = resolveLocalSrc(img.getAttribute("src") || "");
+    if (!path) return;
+    const cached = imageCache.get(path);
+    if (cached) {
+      img.src = cached;
+      return;
+    }
+    img.removeAttribute("src"); // 避免 WebView 去 App 内部找这张图
+    img.classList.add("img-loading");
+    invoke<ArrayBuffer>("read_image", { path })
+      .then((buf) => {
+        const url = URL.createObjectURL(new Blob([buf], { type: imageMime(path) }));
+        imageCache.set(path, url);
+        img.src = url;
+      })
+      .catch(() => {
+        img.classList.add("img-missing");
+        img.title = path;
+      })
+      .finally(() => img.classList.remove("img-loading"));
+  });
+}
+
+// =====================================================================
+// 历史版本
+// =====================================================================
+type SnapshotInfo = { ts: number; size: number; preview: string };
+
+function fmtTime(ts: number): string {
+  const d = new Date(ts);
+  const p = (n: number) => String(n).padStart(2, "0");
+  if (lang === "zh") return `${d.getMonth() + 1}月${d.getDate()}日 ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return d.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+async function openHistory() {
+  const path = currentFilePath;
+  if (!path) {
+    showToast(t().historyNone);
+    return;
+  }
+  if (isAutoFile) await flushAutoSave();
+  const items = await invoke<SnapshotInfo[]>("list_history", { path }).catch(() => [] as SnapshotInfo[]);
+  if (!items.length) {
+    showToast(t().historyNone);
+    return;
+  }
+  const s = t();
+  const overlay = document.createElement("div");
+  overlay.className = "picker-overlay";
+  const box = document.createElement("div");
+  box.className = "picker history-box";
+  box.setAttribute("role", "dialog");
+  const title = document.createElement("div");
+  title.className = "picker-title";
+  title.textContent = `${s.historyTitle} · ${baseName(path)}`;
+  const body = document.createElement("div");
+  body.className = "history-body";
+  const list = document.createElement("div");
+  list.className = "history-list";
+  const preview = document.createElement("pre");
+  preview.className = "history-preview";
+  body.append(list, preview);
+  const footer = document.createElement("div");
+  footer.className = "history-footer";
+  const hint = document.createElement("span");
+  hint.className = "history-hint";
+  hint.textContent = s.historyHint;
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "picker-cancel";
+  cancel.textContent = s.btnCancel;
+  const restore = document.createElement("button");
+  restore.type = "button";
+  restore.className = "history-restore";
+  restore.textContent = s.historyRestore;
+  footer.append(hint, cancel, restore);
+  box.append(title, body, footer);
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+
+  let active = 0;
+  let activeText = "";
+  const buttons: HTMLButtonElement[] = [];
+  const close = () => {
+    document.removeEventListener("keydown", onKey, true);
+    overlay.remove();
+    editor.focus();
+  };
+  const select = async (i: number) => {
+    active = i;
+    buttons.forEach((b, j) => b.classList.toggle("active", j === i));
+    buttons[i].scrollIntoView({ block: "nearest" });
+    preview.textContent = "…";
+    const ts = items[i].ts;
+    const text = await invoke<string>("read_history", { path, ts }).catch(() => "");
+    if (active === i) {
+      activeText = text;
+      preview.textContent = text;
+      preview.scrollTop = 0;
+    }
+  };
+  items.forEach((it, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "history-item";
+    const tm = document.createElement("span");
+    tm.className = "recent-name";
+    tm.textContent = fmtTime(it.ts);
+    const meta = document.createElement("span");
+    meta.className = "recent-path history-meta";
+    meta.textContent = `${s.statChars.replace("{n}", it.size.toLocaleString())} · ${it.preview}`;
+    b.append(tm, meta);
+    b.addEventListener("click", () => select(i));
+    list.appendChild(b);
+    buttons.push(b);
+  });
+  const doRestore = async () => {
+    if (!activeText && items[active]) activeText = await invoke<string>("read_history", { path, ts: items[active].ts }).catch(() => "");
+    if (!activeText || currentFilePath !== path) return close();
+    await invoke("snapshot_now", { path, contents: getContent() }).catch(() => {});
+    // 用一次普通编辑替换全文：撤销历史保留，⌘Z 能退回恢复前
+    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: activeText } });
+    if (mode === "read") renderPreview();
+    showToast(s.historyRestored.replace("{time}", fmtTime(items[active].ts)));
+    close();
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      e.stopPropagation();
+      const next = Math.max(0, Math.min(items.length - 1, active + (e.key === "ArrowDown" ? 1 : -1)));
+      if (next !== active) select(next);
+    }
+  };
+  cancel.addEventListener("click", close);
+  restore.addEventListener("click", doRestore);
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) close();
+  });
+  document.addEventListener("keydown", onKey, true);
+  select(0);
+  buttons[0]?.focus();
+}
+
+// =====================================================================
+// ⌘P 快速切换文件
+// =====================================================================
+let quickOpen: (() => void) | null = null;
+
+// 模糊匹配打分（越小越靠前，null = 不匹配）：文件名包含 > 文件名按顺序含这些字 > 路径包含
+function matchScore(path: string, q: string): number | null {
+  if (!q) return 0;
+  const name = baseName(path).toLowerCase();
+  const idx = name.indexOf(q);
+  if (idx >= 0) return idx;
+  let gaps = 0;
+  let j = 0;
+  for (let i = 0; i < name.length && j < q.length; i++) {
+    if (name[i] === q[j]) j++;
+    else if (j > 0) gaps++;
+  }
+  if (j === q.length) return 100 + gaps;
+  if (path.toLowerCase().includes(q)) return 500;
+  return null;
+}
+
+async function openQuickSwitch() {
+  if (quickOpen) {
+    quickOpen(); // 再按一次 ⌘P 关闭
+    return;
+  }
+  const s = t();
+  const overlay = document.createElement("div");
+  overlay.className = "picker-overlay quick-overlay";
+  const box = document.createElement("div");
+  box.className = "picker quick-box";
+  box.setAttribute("role", "dialog");
+  const input = document.createElement("input");
+  input.className = "quick-input";
+  input.placeholder = s.quickPlaceholder;
+  input.spellcheck = false;
+  const list = document.createElement("div");
+  list.className = "picker-list quick-list";
+  box.append(input, list);
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+
+  let candidates: string[] = recent.filter((p) => p !== currentFilePath && !missing.has(p));
+  let shown: string[] = [];
+  let active = 0;
+
+  const close = () => {
+    quickOpen = null;
+    document.removeEventListener("keydown", onKey, true);
+    overlay.remove();
+    if (mode === "edit") editor.focus();
+  };
+  quickOpen = close;
+
+  const render = () => {
+    const q = input.value.trim().toLowerCase();
+    shown = candidates
+      .map((p, i) => ({ p, sc: matchScore(p, q), i }))
+      .filter((x) => x.sc !== null)
+      .sort((a, b) => a.sc! - b.sc! || a.i - b.i)
+      .slice(0, 50)
+      .map((x) => x.p);
+    active = Math.min(active, Math.max(0, shown.length - 1));
+    list.innerHTML = "";
+    if (!shown.length) {
+      const empty = document.createElement("div");
+      empty.className = "recent-empty";
+      empty.textContent = s.quickEmpty;
+      list.appendChild(empty);
+      return;
+    }
+    shown.forEach((p, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "picker-item" + (i === active ? " active" : "");
+      b.title = p;
+      b.tabIndex = -1;
+      const n = document.createElement("span");
+      n.className = "recent-name";
+      n.textContent = baseName(p);
+      const d = document.createElement("span");
+      d.className = "recent-path";
+      d.textContent = parentDir(p);
+      b.append(n, d);
+      b.addEventListener("mousemove", () => {
+        if (active !== i) {
+          active = i;
+          list.querySelectorAll(".picker-item").forEach((el, j) => el.classList.toggle("active", j === i));
+        }
+      });
+      b.addEventListener("click", () => choose(p));
+      list.appendChild(b);
+    });
+    list.children[active]?.scrollIntoView({ block: "nearest" });
+  };
+  const choose = (p: string) => {
+    close();
+    openRecent(p);
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!shown.length) return;
+      active = (active + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length;
+      render();
+    } else if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (shown[active]) choose(shown[active]);
+    }
+  };
+  input.addEventListener("input", () => {
+    active = 0;
+    render();
+  });
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) close();
+  });
+  document.addEventListener("keydown", onKey, true);
+  render();
+  input.focus();
+
+  // 当前文件夹（向下两层）里的 .md 文件，读到后补进候选
+  const dir = currentFilePath ? dirOf(currentFilePath) : lastDir ?? (recent[0] ? dirOf(recent[0]) : null);
+  if (dir) {
+    const files = await invoke<string[]>("list_md_files", { dir }).catch(() => [] as string[]);
+    if (quickOpen !== close) return;
+    const seen = new Set(candidates);
+    candidates = candidates.concat(files.filter((f) => f !== currentFilePath && !seen.has(f)));
+    render();
+  }
+}
+
+scheduleDocMeta(0);
