@@ -2,9 +2,9 @@
 
 # Markdown Editor
 
-A clean, native macOS Markdown editor with separate reading and editing modes. Built with [Tauri 2](https://tauri.app/) + TypeScript — small footprint, fast startup.
+A clean desktop Markdown editor for macOS and Windows with separate reading and editing modes. Built with [Tauri 2](https://tauri.app/) + TypeScript — small footprint, fast startup.
 
-**[⬇️ Download for macOS (Apple Silicon)](https://github.com/livoko/markdown-editor/releases/latest)**
+**[⬇️ Download for macOS (Apple Silicon)](https://github.com/livoko/markdown-editor/releases/latest/download/Markdown-Editor-macos-arm64.zip)** · **[⬇️ Download for Windows (x64)](https://github.com/livoko/markdown-editor/releases/latest/download/Markdown-Editor-windows-x64-setup.exe)**
 
 ![Reading mode: recent files on the left, outline in the middle, rendered preview on the right](docs/screenshot-read.png)
 
@@ -54,7 +54,7 @@ npm run tauri dev  # local development (compiles Rust + starts frontend)
 npm run tauri build -- --bundles app  # build the .app
 ```
 
-The build output is in `src-tauri/target/release/bundle/macos/`.
+The macOS build output is in `src-tauri/target/release/bundle/macos/`; the Windows installer is built by GitHub Actions (`.github/workflows/windows.yml`).
 
 ## License
 

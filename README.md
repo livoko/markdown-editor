@@ -2,9 +2,9 @@
 
 # Markdown 编辑器
 
-一个简洁的 macOS 桌面 Markdown 编辑器，支持阅读与编辑两种模式。基于 [Tauri 2](https://tauri.app/) + TypeScript 构建，体积小、启动快。
+一个简洁的桌面 Markdown 编辑器（macOS / Windows），支持阅读与编辑两种模式。基于 [Tauri 2](https://tauri.app/) + TypeScript 构建，体积小、启动快。
 
-**[⬇️ 下载 macOS 版（Apple Silicon）](https://github.com/livoko/markdown-editor/releases/latest)**
+**[⬇️ 下载 macOS 版（Apple Silicon）](https://github.com/livoko/markdown-editor/releases/latest/download/Markdown-Editor-macos-arm64.zip)** · **[⬇️ 下载 Windows 版（64 位）](https://github.com/livoko/markdown-editor/releases/latest/download/Markdown-Editor-windows-x64-setup.exe)**
 
 ![阅读模式：左侧最近文件、中间大纲导航、右侧渲染预览](docs/screenshot-read.png)
 
@@ -54,7 +54,7 @@ npm run tauri dev  # 本地开发（编译 Rust + 起前端）
 npm run tauri build -- --bundles app  # 打包 .app
 ```
 
-打包产物在 `src-tauri/target/release/bundle/macos/`。
+macOS 打包产物在 `src-tauri/target/release/bundle/macos/`；Windows 安装包由 GitHub Actions 自动打包（`.github/workflows/windows.yml`）。
 
 ## 许可
 
