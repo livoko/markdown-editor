@@ -1,7 +1,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{Emitter, Manager, RunEvent};
+use tauri::{Emitter, Manager};
+#[cfg(target_os = "macos")]
+use tauri::RunEvent;
 
 /// 保存启动时待打开的文件路径（Finder 双击 → app 冷启动时，前端可能还没准备好接收事件）
 struct PendingFile(Mutex<Option<String>>);
@@ -594,9 +596,11 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app, event| {
-            // macOS：从 Finder 双击 .md 文件时，系统通过 Opened 事件把文件路径传进来
-            if let RunEvent::Opened { urls } = event {
+        .run(|_app, _event| {
+            // macOS：从 Finder 双击 .md 文件时，系统通过 Opened 事件把文件路径传进来（其他系统没有这个事件）
+            #[cfg(target_os = "macos")]
+            if let RunEvent::Opened { urls } = _event {
+                let app = _app;
                 if let Some(path) = urls
                     .iter()
                     .filter_map(|u| u.to_file_path().ok())
