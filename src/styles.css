@@ -12,6 +12,8 @@
   --code-bg: #f6f8fa;
   --btn-primary-bg: #1f5cff; /* 主操作按钮：实心强调色 + 白字 */
   --btn-primary-text: #ffffff;
+  --danger: #d70015;
+  --ok: #248a3d;
 }
 
 :root[data-theme="dark"] {
@@ -27,6 +29,8 @@
   --code-bg: #161b22;
   --btn-primary-bg: #2f6ae6; /* 暗色下更深一档，保证白字对比度 */
   --btn-primary-text: #ffffff;
+  --danger: #ff6961;
+  --ok: #4cd964;
 }
 
 * {
@@ -1193,4 +1197,139 @@ body {
   .edit-view .outline {
     display: none;
   }
+}
+
+/* ---------- 标题旁的保存状态、文件名定位 ---------- */
+#filename {
+  border-radius: 4px;
+  padding: 1px 4px;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+#filename.has-path {
+  cursor: pointer;
+}
+#filename.has-path:hover {
+  color: var(--text);
+  background: var(--btn-hover);
+}
+#filename.flash {
+  animation: filename-flash 1.2s ease;
+}
+@keyframes filename-flash {
+  0%, 30% {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--text);
+  }
+  100% {
+    background: transparent;
+  }
+}
+.save-status {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11.5px;
+  opacity: 0.85;
+  cursor: default;
+  transition: color 0.2s ease, opacity 0.2s ease;
+}
+.save-status.hidden {
+  display: none;
+}
+.save-status.dirty {
+  color: var(--accent);
+  opacity: 1;
+}
+.save-status.ok {
+  color: var(--ok);
+  opacity: 1;
+}
+.save-status.fail {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  opacity: 1;
+  cursor: pointer;
+}
+.save-status.fail:hover {
+  background: color-mix(in srgb, var(--danger) 20%, transparent);
+}
+
+/* ---------- 提示条里的操作按钮（撤销、在 Finder 中显示） ---------- */
+.toast.has-action {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.toast.show.has-action {
+  pointer-events: auto;
+}
+.toast-action {
+  flex: 0 0 auto;
+  border: 0;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #9cc3ff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.toast-action:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+.toast-action:active {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+/* ---------- 阅读模式空文档 ---------- */
+.read-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18vh;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+.read-empty p {
+  margin: 0;
+}
+.read-empty-btn {
+  border: 1px solid var(--border);
+  background: var(--btn-bg);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 5px 14px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.read-empty-btn:hover {
+  background: var(--btn-hover);
+}
+.read-empty-btn:active {
+  background: var(--switch-bg);
+}
+
+/* ---------- 阅读模式找不到的图片 ---------- */
+.markdown-body .img-missing-note {
+  display: inline-block;
+  padding: 6px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- ⌘P 扫描中 ---------- */
+.quick-list .quick-scanning {
+  font-style: normal;
+  opacity: 0.8;
 }

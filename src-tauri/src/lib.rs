@@ -290,12 +290,33 @@ fn save_recent(app: tauri::AppHandle, list: Vec<String>) -> Result<(), String> {
 }
 
 // 在 dir 里为 stem 找一个不重名的 .md 路径：stem.md、stem_2.md、stem_3.md…（skip 视为不冲突，用于改名时跳过自己）
+// 两个路径是否指向同一个文件。macOS（APFS）和 Windows 默认不区分大小写，
+// Readme.md 与 README.md 是同一个文件，只比较字符串会把自己当成别的文件
+fn same_file(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match (fs::metadata(a), fs::metadata(b)) {
+            (Ok(x), Ok(y)) => x.dev() == y.dev() && x.ino() == y.ino(),
+            _ => false,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let lower = |p: &Path| p.to_string_lossy().to_lowercase();
+        b.exists() && lower(a) == lower(b)
+    }
+}
+
 fn unique_md_path(dir: &Path, stem: &str, skip: Option<&Path>) -> PathBuf {
     let mut n = 1;
     loop {
         let name = if n == 1 { format!("{stem}.md") } else { format!("{stem}_{n}.md") };
         let p = dir.join(name);
-        if !p.exists() || skip.map_or(false, |s| s == p) {
+        if !p.exists() || skip.map_or(false, |s| same_file(s, &p)) {
             return p;
         }
         n += 1;
@@ -329,7 +350,8 @@ fn rename_file(from: String, stem: String) -> Result<String, String> {
     if to == from_p {
         return Ok(from);
     }
-    if to.exists() {
+    // 只改大小写时 to 和 from 是同一个文件，直接改名即可
+    if to.exists() && !same_file(&from_p, &to) {
         return Err("目标文件已存在".into());
     }
     fs::rename(&from_p, &to).map_err(|e| e.to_string())?;
@@ -615,6 +637,31 @@ pub fn run() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod case_rename_tests {
+    use super::*;
+
+    #[test]
+    fn rename_only_case_keeps_name_without_suffix() {
+        let dir = std::env::temp_dir().join(format!("mdcase_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let from = dir.join("Readme.md");
+        fs::write(&from, "x").unwrap();
+        let to = rename_file(from.to_string_lossy().to_string(), "README".into()).unwrap();
+        assert!(to.ends_with("README.md"), "got {to}");
+        let names: Vec<String> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        assert_eq!(names, vec!["README.md".to_string()]);
+        // 另一个文件真的同名时仍然加后缀，不覆盖
+        let other = dir.join("b.md");
+        fs::write(&other, "y").unwrap();
+        let to2 = rename_file(other.to_string_lossy().to_string(), "readme".into()).unwrap();
+        assert!(to2.ends_with("readme_2.md"), "got {to2}");
+        assert_eq!(fs::read_to_string(dir.join("README.md")).unwrap(), "x");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }
 
 #[cfg(test)]

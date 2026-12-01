@@ -22,7 +22,7 @@ import githubDark from "highlight.js/styles/github-dark.css?inline";
 
 import { invoke } from "@tauri-apps/api/core";
 import { open, save, message } from "@tauri-apps/plugin-dialog";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -76,6 +76,9 @@ const I18N = {
     btnRelocate: "重新定位…",
     btnRemoveRecent: "从列表移除",
     pickTitle: "找到 {n} 个同名文件，选择要打开的一个",
+    pickOneTitle: "搜到一个同名文件，请确认是不是原来那个",
+    dirtyKeepTitle: "当前修改还没保存",
+    dirtyKeepPrompt: "列表已改为指向找到的文件，但它不一定是原来那个，所以编辑器里的内容不会写进去。\n\n请先用「另存为」把当前内容存到别处。",
     foundMoved: "文件已移动，已在新位置找到：{dir}",
     searching: "正在查找文件…",
     saveAs: "另存为…",
@@ -88,7 +91,7 @@ const I18N = {
     saveFail: "保存文件失败：",
     createFail: "新建文件失败：",
     mdFilter: "Markdown",
-    switchTo: "Switch to English",
+    switchTo: "界面语言：切到英文 / Switch to English",
     langLabel: "EN",
     findPlaceholder: "查找",
     replacePlaceholder: "替换",
@@ -122,6 +125,52 @@ const I18N = {
     quickPlaceholder: "输入文件名查找…（↑↓ 选择，回车打开）",
     quickEmpty: "没有匹配的文件",
     copied: "已复制",
+    // 保存状态（标题旁）
+    statusAuto: "已自动保存",
+    statusSaving: "保存中…",
+    statusUnsaved: "未保存",
+    statusSaved: "已保存",
+    statusFailed: "保存失败",
+    statusOpening: "正在打开…",
+    statusAutoTip: "新建的文件会自动保存，不用按 ⌘S",
+    statusLastSaved: "最后保存：{time}",
+    statusManualTip: "这个文件要按 ⌘S 保存",
+    statusFailTip: "自动保存失败，点击查看原因并处理",
+    autoSaveFailToast: "自动保存失败，内容还在编辑器里，没有丢",
+    btnView: "查看",
+    btnRetry: "重试",
+    autoSaveFailPrompt: "“{name}”的修改没能写进文件。",
+    autoSaveLeavePrompt: "“{name}”自动保存失败，最近的修改还没写进文件。",
+    autoSaveLeaveHint: "可以另存到别的文件夹；选「不保存」会丢掉这些修改。",
+    // 文件位置
+    newFileAt: "新文件存在「{dir}」文件夹，写下标题后会自动改名",
+    reveal: "在 Finder 中显示",
+    filenameTip: "{path}\n点击在 Finder 中显示",
+    // 导出
+    exportedHtml: "已导出「{name}」",
+    pdfHintMac: "在打印窗口左下角点「PDF」→「存储为 PDF」",
+    pdfHintWin: "打印机选「Microsoft Print to PDF」，再点「打印」",
+    // 最近列表撤销
+    undo: "撤销",
+    clearedRecent: "已清空 {n} 条最近记录（文件本身没删）",
+    removedRecent: "已从列表移除「{name}」（文件本身没删）",
+    // 空状态、加载
+    readEmpty: "还没有内容",
+    readEmptyAction: "去编辑 (⌘E)",
+    imgMissing: "找不到图片：{src}",
+    quickScanning: "正在查找文件夹里的文档…",
+    dropOneMd: "一次只能打开一个文件，已打开「{name}」",
+    // 报错说明
+    errPerm: "没有权限读写这个位置。",
+    errNotFound: "文件或文件夹不存在，可能已被移动或删除。",
+    errEncoding: "这个文件不是 UTF-8 编码的文本，暂时打不开。",
+    errDiskFull: "磁盘空间不足。",
+    errReadOnly: "这个位置是只读的，不能写入。",
+    errUnknown: "出了点问题。",
+    hintSave: "可以用「文件 ▾ → 另存为」存到别的文件夹。",
+    hintOpen: "确认文件还在原处，并且是 Markdown 或纯文本文件。",
+    hintCreate: "可以先打开一个文件，新文件会建在它所在的文件夹。",
+    errDetail: "详细信息：",
   },
   en: {
     new: "New",
@@ -153,6 +202,9 @@ const I18N = {
     btnRelocate: "Locate…",
     btnRemoveRecent: "Remove from list",
     pickTitle: "Found {n} files with this name. Choose one to open",
+    pickOneTitle: "Found one file with this name. Confirm it is the original",
+    dirtyKeepTitle: "You have unsaved changes",
+    dirtyKeepPrompt: "The list now points to the file that was found, but it may not be the original, so your edits will not be written into it.\n\nUse Save As to keep your current text somewhere else first.",
     foundMoved: "File was moved. Found it at: {dir}",
     searching: "Looking for the file…",
     saveAs: "Save As…",
@@ -165,7 +217,7 @@ const I18N = {
     saveFail: "Failed to save file: ",
     createFail: "Failed to create file: ",
     mdFilter: "Markdown",
-    switchTo: "切换为中文",
+    switchTo: "Interface language: switch to Chinese / 切换为中文",
     langLabel: "中",
     findPlaceholder: "Find",
     replacePlaceholder: "Replace",
@@ -199,6 +251,46 @@ const I18N = {
     quickPlaceholder: "Type a file name… (↑↓ to select, Enter to open)",
     quickEmpty: "No matching files",
     copied: "Copied",
+    statusAuto: "Saved automatically",
+    statusSaving: "Saving…",
+    statusUnsaved: "Unsaved",
+    statusSaved: "Saved",
+    statusFailed: "Save failed",
+    statusOpening: "Opening…",
+    statusAutoTip: "New files save automatically — no need to press ⌘S",
+    statusLastSaved: "Last saved: {time}",
+    statusManualTip: "Press ⌘S to save this file",
+    statusFailTip: "Autosave failed. Click to see why and fix it",
+    autoSaveFailToast: "Autosave failed. Your text is still in the editor",
+    btnView: "View",
+    btnRetry: "Retry",
+    autoSaveFailPrompt: "Changes to “{name}” could not be written to the file.",
+    autoSaveLeavePrompt: "Autosave of “{name}” failed; recent changes are not in the file yet.",
+    autoSaveLeaveHint: "You can save it to another folder. “Don't Save” discards these changes.",
+    newFileAt: "New file saved in the “{dir}” folder. It renames itself after your title",
+    reveal: "Show in Finder",
+    filenameTip: "{path}\nClick to show in Finder",
+    exportedHtml: "Exported “{name}”",
+    pdfHintMac: "In the print dialog, click “PDF” (bottom left) → “Save as PDF”",
+    pdfHintWin: "Choose “Microsoft Print to PDF” as the printer, then click Print",
+    undo: "Undo",
+    clearedRecent: "Cleared {n} recent item(s). The files were not deleted",
+    removedRecent: "Removed “{name}” from the list. The file was not deleted",
+    readEmpty: "Nothing here yet",
+    readEmptyAction: "Start editing (⌘E)",
+    imgMissing: "Image not found: {src}",
+    quickScanning: "Looking for documents in this folder…",
+    dropOneMd: "Only one file can be opened at a time. Opened “{name}”",
+    errPerm: "No permission to read or write this location.",
+    errNotFound: "The file or folder doesn't exist. It may have been moved or deleted.",
+    errEncoding: "This file isn't UTF-8 text, so it can't be opened yet.",
+    errDiskFull: "The disk is full.",
+    errReadOnly: "This location is read-only.",
+    errUnknown: "Something went wrong.",
+    hintSave: "Try File ▾ → Save As to save it to another folder.",
+    hintOpen: "Check that the file still exists and is a Markdown or plain-text file.",
+    hintCreate: "Open a file first; new files are created in its folder.",
+    errDetail: "Details: ",
   },
 } as const;
 
@@ -221,10 +313,14 @@ const IS_MAC = PLATFORM.includes("mac");
 function keyLabel(text: string): string {
   return IS_MAC ? text : text.replace(/⌘⇧/g, "Ctrl+Shift+").replace(/⌘/g, "Ctrl+");
 }
+// 快捷键之外，Windows 上把"Finder"换成资源管理器
+function platformText(text: string, explorer: string): string {
+  return IS_MAC ? text : keyLabel(text).replace(/Finder/g, explorer);
+}
 type Strings = { [K in keyof (typeof I18N)["zh"]]: string };
 const I18N_PLATFORM: Record<Lang, Strings> = {
-  zh: Object.fromEntries(Object.entries(I18N.zh).map(([k, v]) => [k, keyLabel(v)])) as Strings,
-  en: Object.fromEntries(Object.entries(I18N.en).map(([k, v]) => [k, keyLabel(v)])) as Strings,
+  zh: Object.fromEntries(Object.entries(I18N.zh).map(([k, v]) => [k, platformText(v, "资源管理器")])) as Strings,
+  en: Object.fromEntries(Object.entries(I18N.en).map(([k, v]) => [k, platformText(v, "File Explorer")])) as Strings,
 };
 const t = () => I18N_PLATFORM[lang];
 
@@ -456,9 +552,72 @@ function joinPath(dir: string, name: string): string {
   return dir.endsWith(sep) ? dir + name : dir + sep + name;
 }
 
+// ---------- 保存状态（标题旁的小字） ----------
+const filenameEl = document.getElementById("filename")!;
+const saveStatusEl = document.getElementById("save-status") as HTMLButtonElement;
+let saveFailed = false; // 自动保存失败，等用户处理
+let lastSaveError = "";
+let lastSavedAt = 0; // 最近一次写入成功的时间
+let savedFlashUntil = 0; // 手动保存后短暂显示"已保存"
+let opening = false;
+
+function clockTime(ts: number): string {
+  return new Date(ts).toLocaleTimeString(lang === "zh" ? "zh-CN" : "en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function renderSaveStatus() {
+  const s = t();
+  let text = "";
+  let cls = "";
+  let tip = "";
+  if (opening) {
+    text = s.statusOpening;
+  } else if (saveFailed) {
+    text = s.statusFailed;
+    cls = "fail";
+    tip = s.statusFailTip;
+  } else if (isAutoFile && currentFilePath) {
+    text = isDirty || autoSaving || autoSaveTimer !== undefined ? s.statusSaving : s.statusAuto;
+    tip = s.statusAutoTip + (lastSavedAt ? "\n" + s.statusLastSaved.replace("{time}", clockTime(lastSavedAt)) : "");
+  } else if (isDirty && currentFilePath) {
+    text = s.statusUnsaved;
+    cls = "dirty";
+    tip = s.statusManualTip;
+  } else if (Date.now() < savedFlashUntil) {
+    text = s.statusSaved;
+    cls = "ok";
+  }
+  saveStatusEl.textContent = text;
+  saveStatusEl.className = "save-status" + (cls ? " " + cls : "") + (text ? "" : " hidden");
+  saveStatusEl.title = tip;
+  saveStatusEl.tabIndex = saveFailed ? 0 : -1;
+  // 有路径时点文件名可在 Finder 中定位
+  filenameEl.classList.toggle("has-path", !!currentFilePath);
+  filenameEl.title = currentFilePath ? s.filenameTip.replace("{path}", currentFilePath) : "";
+}
+
+// 自动保存失败：说明原因，给「重试 / 另存为」
+async function showSaveFailDialog() {
+  const s = t();
+  const res = await message(errorText("save", lastSaveError, s.autoSaveFailPrompt.replace("{name}", fileDisplayName())), {
+    title: s.statusFailed,
+    kind: "error",
+    buttons: { yes: s.btnRetry, no: s.saveAs, cancel: s.btnCancel },
+  });
+  if (res === s.btnRetry || res === "Yes") await flushAutoSave();
+  else if (res === s.saveAs || res === "No") await saveFileAs();
+}
+
+function flashFilename() {
+  filenameEl.classList.remove("flash");
+  void filenameEl.offsetWidth;
+  filenameEl.classList.add("flash");
+}
+
 function updateWindowTitle() {
   const name = fileDisplayName();
-  document.getElementById("filename")!.textContent = name;
+  filenameEl.textContent = name;
+  renderSaveStatus();
   const title = `${isDirty ? "• " : ""}${name} — ${t().appName}`;
   document.title = title;
   appWindow?.setTitle(title).catch(() => {});
@@ -469,7 +628,26 @@ function updateWindowTitle() {
 
 // ---------- 阅读预览 ----------
 function renderPreview() {
-  previewEl.innerHTML = md.render(getContent());
+  const text = getContent();
+  if (!text.trim()) {
+    // 空文档：别留一片白，给出下一步
+    const s = t();
+    previewEl.innerHTML = "";
+    const box = document.createElement("div");
+    box.className = "read-empty";
+    const p = document.createElement("p");
+    p.textContent = s.readEmpty;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "read-empty-btn";
+    btn.textContent = s.readEmptyAction;
+    btn.addEventListener("click", () => switchMode("edit"));
+    box.append(p, btn);
+    previewEl.appendChild(box);
+    buildOutline();
+    return;
+  }
+  previewEl.innerHTML = md.render(text);
   buildOutline();
   loadLocalImages(previewEl);
 }
@@ -558,12 +736,26 @@ function toggleMode() {
 // ---------- 未保存守卫 ----------
 // 返回 true 表示可以继续（已保存或选择不保存），false 表示取消
 async function guardUnsaved(): Promise<boolean> {
+  const s = t();
   if (isAutoFile) {
     await flushAutoSave();
-    return !isDirty; // 写入失败时停下，不丢内容
+    if (!isDirty) return true;
+    // 自动保存失败：不能悄悄停住，问用户怎么处理
+    const res = await message(
+      `${s.autoSaveLeavePrompt.replace("{name}", fileDisplayName())}\n${explainError(lastSaveError) ?? ""}\n\n${s.autoSaveLeaveHint}`,
+      { title: s.statusFailed, kind: "warning", buttons: { yes: s.saveAs, no: s.btnDontSave, cancel: s.btnCancel } }
+    );
+    if (res === s.saveAs || res === "Yes") {
+      await saveFileAs();
+      return !isDirty;
+    }
+    if (res === s.btnDontSave || res === "No") {
+      saveFailed = false;
+      return true;
+    }
+    return false;
   }
   if (!isDirty) return true;
-  const s = t();
   const result = await message(
     `${s.unsavedPrompt.replace("{name}", fileDisplayName())}\n\n${s.unsavedHint}`,
     {
@@ -592,12 +784,13 @@ async function newFile() {
     return;
   }
   if (!(await guardUnsaved())) return;
+  const hadFile = !!currentFilePath; // 有当前文件时新文件就建在它旁边，位置不言自明
   const dir = defaultDir();
   let path: string;
   try {
     path = await invoke<string>("create_new_file", { dir, stem: untitledName() });
   } catch (e) {
-    await message(t().createFail + e, { title: t().errorTitle, kind: "error" });
+    await showError("create", e);
     return;
   }
   await leaveAutoFile(path);
@@ -606,10 +799,19 @@ async function newFile() {
   autoRename = true;
   lastAutoStem = untitledName();
   lastDir = dirOf(path);
+  lastSavedAt = 0;
   setContent("");
   setDirty(false);
   addRecent(path); // 新文件出现在左侧列表顶部并高亮
   switchMode("edit"); // 进入编辑模式并把光标放进编辑区
+  if (!hadFile) showNewFileLocation(path);
+}
+
+// 告诉用户新文件建在哪，可一键在 Finder 中定位
+function showNewFileLocation(path: string) {
+  let dir = baseName(dirOf(path));
+  if (lang === "zh" && dir === "Documents") dir = "文稿"; // 中文系统的 Finder 里显示为"文稿"
+  showToast(t().newFileAt.replace("{dir}", dir), { action: revealAction(path) });
 }
 
 // 新文件放哪：当前文件所在文件夹 → 上次用过的文件夹 → 最近列表第一个文件的文件夹；都没有时由后端用"文稿"
@@ -632,9 +834,11 @@ async function materializeUntitled() {
     autoRename = true;
     lastAutoStem = stem;
     lastDir = dirOf(path);
+    lastSavedAt = 0;
     addRecent(path);
     clearDraft();
     scheduleAutoSave();
+    showNewFileLocation(path);
   } catch {
     scheduleDraftSave(); // 建不了文件（如非 Tauri 环境）就退回草稿暂存
   } finally {
@@ -649,6 +853,7 @@ async function leaveAutoFile(nextPath: string | null) {
   const old = currentFilePath;
   isAutoFile = false;
   autoRename = false;
+  saveFailed = false;
   if (editor.state.doc.length === 0) {
     const removed = await invoke<boolean>("remove_if_empty", { path: old }).catch(() => false);
     if (removed) removeRecent(old);
@@ -670,6 +875,7 @@ function scheduleAutoSave() {
     autoSaveTimer = undefined;
     flushAutoSave();
   }, 600);
+  renderSaveStatus();
 }
 
 async function flushAutoSave(): Promise<void> {
@@ -692,6 +898,7 @@ async function flushAutoSave(): Promise<void> {
             persistRecent();
             renderRecent();
             updateWindowTitle();
+            flashFilename();
           }
         } catch {
           /* 改名失败不影响保存，下次再试 */
@@ -702,16 +909,28 @@ async function flushAutoSave(): Promise<void> {
     const content = getContent();
     try {
       await invoke("write_file", { path: currentFilePath, contents: content });
+      lastSavedAt = Date.now();
+      if (saveFailed) {
+        saveFailed = false;
+        hideToast(); // 恢复了：收起"自动保存失败"的提示
+      }
       if (getContent() === content) setDirty(false);
       else scheduleAutoSave();
     } catch (e) {
-      await message(t().saveFail + e, { title: t().errorTitle, kind: "error" });
+      // 不弹窗打断打字：标题旁标红，只在第一次失败时提示一下
+      lastSaveError = String(e);
+      if (!saveFailed) {
+        saveFailed = true;
+        showToast(t().autoSaveFailToast, { action: { label: t().btnView, run: showSaveFailDialog } });
+      }
     }
   })();
+  renderSaveStatus();
   try {
     await autoSaving;
   } finally {
     autoSaving = null;
+    renderSaveStatus();
   }
 }
 
@@ -726,6 +945,11 @@ async function openFile() {
 }
 
 async function loadPath(path: string, keepMode = false) {
+  // 超过 300ms 还没读完才显示"正在打开…"，免得一闪而过
+  const openTimer = window.setTimeout(() => {
+    opening = true;
+    renderSaveStatus();
+  }, 300);
   try {
     const text = await invoke<string>("read_file", { path });
     if (!currentFilePath) cancelDraftSave(); // 离开未命名文档：停掉还没落盘的草稿写入
@@ -737,16 +961,24 @@ async function loadPath(path: string, keepMode = false) {
     switchMode(keepMode ? mode : "read"); // 打开文件默认进入阅读模式；重新读取时保持当前模式
     addRecent(path);
   } catch (e) {
-    // 读取失败不再从列表删除：标成"找不到"，之后点它可以再找回
-    if (recent.includes(path)) {
+    // 读取失败不从列表删除；确实不在了才标"找不到"（编码、权限问题不算），之后点它可以再找回
+    if (recent.includes(path) && explainError(String(e)) === t().errNotFound) {
       missing.add(path);
       renderRecent();
     }
-    await message(t().openFail + e, { title: t().errorTitle, kind: "error" });
+    await showError("open", e);
+  } finally {
+    clearTimeout(openTimer);
+    if (opening) {
+      opening = false;
+      renderSaveStatus();
+    }
   }
 }
 
 async function saveFile() {
+  // 自动改名进行中时等它完成，否则会写到改名前的旧路径、多出一份文件
+  while (autoSaving) await autoSaving;
   if (!currentFilePath) {
     await saveFileAs();
     return;
@@ -755,6 +987,7 @@ async function saveFile() {
 }
 
 async function saveFileAs() {
+  while (autoSaving) await autoSaving; // 同上：等自动改名结束，默认文件名和位置才是最新的
   const dir = currentFilePath ? dirOf(currentFilePath) : lastDir ?? (recent[0] ? dirOf(recent[0]) : null);
   const name = currentFilePath ? baseName(currentFilePath) : suggestedFileName();
   const path = await save({
@@ -767,10 +1000,24 @@ async function saveFileAs() {
 
 // 写入成功后才切换当前文件路径，失败时标题仍显示原来的文件
 async function writePath(path: string): Promise<boolean> {
+  // 手动保存期间占住自动保存的锁，避免写到一半时自动改名把文件挪走
+  while (autoSaving) await autoSaving;
+  cancelAutoSave();
+  let release!: () => void;
+  const lock = new Promise<void>((r) => (release = r));
+  autoSaving = lock;
+  let error: unknown = null;
   try {
     await invoke("write_file", { path, contents: getContent(), manual: true });
   } catch (e) {
-    await message(t().saveFail + e, { title: t().errorTitle, kind: "error" });
+    error = e;
+  } finally {
+    release();
+    if (autoSaving === lock) autoSaving = null;
+  }
+  if (error !== null) {
+    renderSaveStatus();
+    await showError("save", error);
     return false;
   }
   const wasUntitled = !currentFilePath;
@@ -782,7 +1029,11 @@ async function writePath(path: string): Promise<boolean> {
   }
   currentFilePath = path;
   lastDir = dirOf(path);
+  saveFailed = false;
+  lastSavedAt = Date.now();
+  savedFlashUntil = lastSavedAt + 2000;
   setDirty(false);
+  window.setTimeout(renderSaveStatus, 2100);
   addRecent(path);
   if (wasUntitled) clearDraft();
   return true;
@@ -898,13 +1149,14 @@ async function resolvePaths(list: string[]): Promise<RecentStatus[] | null> {
   }
 }
 
-// 把列表里的旧路径换成新路径；当前打开的就是它时一并更新，避免自动保存在旧位置重新建出文件
-function replaceRecentPath(from: string, to: string) {
+// 把列表里的旧路径换成新路径；当前打开的就是它时一并更新，避免自动保存在旧位置重新建出文件。
+// keepCurrent：找到的不一定是同一个文件（搜索/手动定位）且当前有未保存修改时，不切换当前路径，免得把内容写进别的文件
+function replaceRecentPath(from: string, to: string, keepCurrent = false) {
   invoke("move_history", { from, to }).catch(() => {}); // 历史版本跟着文件走
   recent = recent.filter((p) => p !== to).map((p) => (p === from ? to : p));
   missing.delete(from);
   missing.delete(to);
-  if (currentFilePath === from) {
+  if (currentFilePath === from && !keepCurrent) {
     currentFilePath = to;
     lastDir = dirOf(to);
     updateWindowTitle();
@@ -941,6 +1193,8 @@ async function refreshRecent() {
 // 为失效路径找新位置：书签 → Spotlight 同名搜索（多个让用户选）→ 重新定位 / 移除。返回找到的新路径
 async function findMoved(path: string, status?: RecentStatus | null): Promise<string | null> {
   const s = t();
+  // 书签以外找到的可能是另一个同名文件：当前文件有未保存修改时不切换当前路径
+  const keepCurrent = path === currentFilePath && isDirty;
   // 1. 书签：同一磁盘上的移动、改名
   if (status?.newPath) {
     replaceRecentPath(path, status.newPath);
@@ -957,14 +1211,15 @@ async function findMoved(path: string, status?: RecentStatus | null): Promise<st
   }
   hideToast();
   let found: string | null = null;
-  if (candidates.length === 1) found = candidates[0];
-  else if (candidates.length > 1) {
+  // 只有一个结果也要用户确认：同名不等于同一个文件，直接采用可能把内容存进别人的文件
+  if (candidates.length > 0) {
     found = await pickCandidate(candidates);
     if (!found) return null; // 取消：保持"找不到"
   }
   if (found) {
-    replaceRecentPath(path, found);
-    showToast(s.foundMoved.replace("{dir}", parentDir(found)));
+    replaceRecentPath(path, found, keepCurrent);
+    if (keepCurrent) await warnDirtyKept();
+    else showToast(s.foundMoved.replace("{dir}", parentDir(found)));
     return found;
   }
   // 3. 都没找到：重新定位 / 从列表移除 / 取消
@@ -985,7 +1240,8 @@ async function findMoved(path: string, status?: RecentStatus | null): Promise<st
       filters: [{ name: t().mdFilter, extensions: ["md", "markdown", "txt"] }],
     });
     if (typeof selected !== "string") return null;
-    replaceRecentPath(path, selected);
+    replaceRecentPath(path, selected, keepCurrent);
+    if (keepCurrent) await warnDirtyKept();
     return selected;
   }
   if (result === s.btnRemoveRecent || result === "No") {
@@ -995,7 +1251,18 @@ async function findMoved(path: string, status?: RecentStatus | null): Promise<st
   return null;
 }
 
-// 多个同名文件时的候选列表（自制弹窗）；返回选中的路径，取消返回 null
+// 找回的文件没接管当前内容时，提醒用户另存，可直接打开「另存为」
+async function warnDirtyKept() {
+  const s = t();
+  const result = await message(s.dirtyKeepPrompt, {
+    title: s.dirtyKeepTitle,
+    kind: "warning",
+    buttons: { ok: s.saveAs, cancel: s.btnCancel },
+  });
+  if (result === s.saveAs || result === "Ok") await saveFileAs();
+}
+
+// 同名文件的候选列表（自制弹窗，一个结果时用来确认）；返回选中的路径，取消返回 null
 function pickCandidate(paths: string[]): Promise<string | null> {
   return new Promise((resolve) => {
     const overlay = document.createElement("div");
@@ -1005,7 +1272,7 @@ function pickCandidate(paths: string[]): Promise<string | null> {
     box.setAttribute("role", "dialog");
     const title = document.createElement("div");
     title.className = "picker-title";
-    title.textContent = t().pickTitle.replace("{n}", String(paths.length));
+    title.textContent = paths.length === 1 ? t().pickOneTitle : t().pickTitle.replace("{n}", String(paths.length));
     const list = document.createElement("div");
     list.className = "picker-list";
     const done = (v: string | null) => {
@@ -1054,20 +1321,70 @@ function pickCandidate(paths: string[]): Promise<string | null> {
 // 轻提示：底部居中，几秒后自动消失
 let toastEl: HTMLElement | null = null;
 let toastTimer: number | undefined;
-function showToast(text: string) {
+type ToastAction = { label: string; run: () => void };
+// 底部提示条；可带一个操作按钮（撤销、在 Finder 中显示等），带按钮时多停留一会儿
+function showToast(text: string, opts: { action?: ToastAction; duration?: number } = {}) {
   if (!toastEl) {
     toastEl = document.createElement("div");
     toastEl.className = "toast";
     toastEl.setAttribute("role", "status");
     document.body.appendChild(toastEl);
   }
-  toastEl.textContent = text;
+  toastEl.innerHTML = "";
+  const msg = document.createElement("span");
+  msg.textContent = text;
+  toastEl.appendChild(msg);
+  toastEl.classList.toggle("has-action", !!opts.action);
+  if (opts.action) {
+    const { label, run } = opts.action;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "toast-action";
+    btn.textContent = label;
+    btn.addEventListener("click", () => {
+      hideToast();
+      run();
+    });
+    toastEl.appendChild(btn);
+  }
   toastEl.classList.add("show");
   if (toastTimer !== undefined) clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(hideToast, 3500);
+  toastTimer = window.setTimeout(hideToast, opts.duration ?? (opts.action ? 6000 : 3500));
 }
 function hideToast() {
   toastEl?.classList.remove("show");
+}
+
+// 在 Finder / 资源管理器里选中文件
+function revealFile(path: string) {
+  revealItemInDir(path).catch(() => {});
+}
+function revealAction(path: string): ToastAction {
+  return { label: t().reveal, run: () => revealFile(path) };
+}
+
+// 把系统报错翻译成人话，并给出下一步；原文放最后，方便反馈问题
+function explainError(raw: string): string | null {
+  const s = t();
+  const r = raw.toLowerCase();
+  if (/permission denied|access is denied|operation not permitted|os error (13|5|1)\b/.test(r)) return s.errPerm;
+  if (/read-only|os error 30\b/.test(r)) return s.errReadOnly;
+  if (/no space|disk full|os error (28|112)\b/.test(r)) return s.errDiskFull;
+  if (/utf-8|utf8/.test(r)) return s.errEncoding;
+  if (/no such file|cannot find the (file|path)|os error (2|3)\b/.test(r)) return s.errNotFound;
+  return null;
+}
+function errorText(op: "open" | "save" | "create" | "img", e: unknown, lead = ""): string {
+  const s = t();
+  const raw = String(e);
+  const hint = op === "open" ? s.hintOpen : op === "create" ? s.hintCreate : s.hintSave;
+  const reason = explainError(raw) ?? s.errUnknown;
+  return `${lead ? lead + "\n" : ""}${reason}\n${hint}\n\n${s.errDetail}${raw}`;
+}
+async function showError(op: "open" | "save" | "create" | "img", e: unknown) {
+  const s = t();
+  const head = { open: s.openFail, save: s.saveFail, create: s.createFail, img: s.imgFail }[op];
+  await message(errorText(op, e), { title: head.replace(/[：:]\s*$/, ""), kind: "error" });
 }
 
 async function persistRecent() {
@@ -1154,7 +1471,21 @@ function renderRecent() {
     remove.title = t().removeRecent;
     remove.addEventListener("click", (e) => {
       e.stopPropagation(); // 不要触发打开
+      const at = recent.indexOf(path);
       removeRecent(path);
+      showToast(t().removedRecent.replace("{name}", baseName(path)), {
+        action: {
+          label: t().undo,
+          run: () => {
+            if (recent.includes(path)) return;
+            recent.splice(Math.min(at, recent.length), 0, path);
+            recent = recent.slice(0, RECENT_MAX);
+            if (isMissing) missing.add(path);
+            persistRecent();
+            renderRecent();
+          },
+        },
+      });
     });
 
     item.append(name, dir, remove);
@@ -1172,7 +1503,8 @@ async function openRecent(path: string) {
     const found = await findMoved(path, status);
     if (!found) return;
     if (wasCurrent) {
-      if (!isDirty) await loadPath(found, true);
+      // 当前路径已切到找到的文件（没有未保存修改时）才从磁盘重新读取；内容被保留、另存到别处时不动
+      if (currentFilePath === found && !isDirty) await loadPath(found, true);
       return;
     }
     path = found;
@@ -1342,8 +1674,9 @@ async function exportHtml() {
   if (!path) return;
   try {
     await invoke("write_file", { path, contents: buildStandaloneHtml() });
+    showToast(t().exportedHtml.replace("{name}", baseName(path)), { action: revealAction(path) });
   } catch (e) {
-    await message(t().saveFail + e, { title: t().errorTitle, kind: "error" });
+    await showError("save", e);
   }
 }
 
@@ -1358,7 +1691,9 @@ function exportPdf() {
     window.removeEventListener("afterprint", restore);
   };
   window.addEventListener("afterprint", restore);
-  window.print();
+  // 系统打印框里不容易找到"存成 PDF"，先提示一句，稍等提示出现再弹打印框
+  showToast(IS_MAC ? t().pdfHintMac : t().pdfHintWin, { duration: 9000 });
+  window.setTimeout(() => window.print(), 400);
 }
 
 function toggleExportMenu(e: Event) {
@@ -1503,6 +1838,12 @@ darkQuery.addEventListener("change", (e) => applyTheme(e.matches));
 
 // ---------- 事件绑定 ----------
 document.getElementById("btn-new")!.addEventListener("click", newFile);
+filenameEl.addEventListener("click", () => {
+  if (currentFilePath) revealFile(currentFilePath);
+});
+saveStatusEl.addEventListener("click", () => {
+  if (saveFailed) showSaveFailDialog();
+});
 document.getElementById("btn-open")!.addEventListener("click", openFile);
 document.getElementById("btn-save")!.addEventListener("click", saveFile);
 document.getElementById("mode-edit")!.addEventListener("click", () => switchMode("edit"));
@@ -1510,9 +1851,22 @@ document.getElementById("mode-read")!.addEventListener("click", () => switchMode
 
 // 清空全部最近记录
 recentClearBtn.addEventListener("click", () => {
+  const before = recent.slice();
+  if (!before.length) return;
   recent = [];
   persistRecent();
   renderRecent();
+  showToast(t().clearedRecent.replace("{n}", String(before.length)), {
+    action: {
+      label: t().undo,
+      run: () => {
+        // 撤销时保留清空后新加的记录，旧的接在后面
+        recent = recent.concat(before.filter((p) => !recent.includes(p))).slice(0, RECENT_MAX);
+        persistRecent();
+        renderRecent();
+      },
+    },
+  });
 });
 
 // 侧边栏收起/展开
@@ -1594,6 +1948,9 @@ langToggle.addEventListener("click", toggleLang);
 window.addEventListener("keydown", (e) => {
   if (!(e.metaKey || e.ctrlKey)) return;
   if (e.defaultPrevented) return; // 编辑器快捷键已处理（如 ⌘S），避免重复保存
+  // 弹窗（同名候选、历史版本、快速切换）开着时不响应全局快捷键，免得在弹窗背后新建、打开文件
+  // （不拦默认行为：快速切换输入框里的 ⌘V、⌘A 还要能用）
+  if (document.querySelector(".picker-overlay")) return;
   const k = e.key.toLowerCase();
   if (k === "s" && e.shiftKey) {
     e.preventDefault();
@@ -1623,8 +1980,8 @@ window.addEventListener("keydown", (e) => {
 appWindow
   ?.onCloseRequested(async (event) => {
     if (isAutoFile) {
-      await flushAutoSave(); // 新建的文件：把最后几个字存好；空文件清掉
-      if (isDirty) return event.preventDefault();
+      // 新建的文件：把最后几个字存好（存不进去会询问）；空文件清掉
+      if (!(await guardUnsaved())) return event.preventDefault();
       await leaveAutoFile(null);
       return;
     }
@@ -1908,7 +2265,7 @@ function handlePasteImages(e: ClipboardEvent): boolean {
         const rel = await invoke<string>("save_image", { docPath: doc, fileName: name, dataBase64: await fileToBase64(f) });
         links.push(mdImageLink(rel));
       } catch (err) {
-        await message(t().imgFail + err, { title: t().errorTitle, kind: "error" });
+        await showError("img", err);
       }
     }
     if (links.length) {
@@ -1931,6 +2288,13 @@ try {
       }
       mainColEl.classList.remove("drop-hover");
       if (p.type !== "drop" || !p.paths.length) return;
+      // 拖入 Markdown / 文本文件：打开它（和点最近列表同一套逻辑，有未保存修改会先问）
+      const docs = p.paths.filter((f) => /\.(md|markdown|txt)$/i.test(f));
+      if (docs.length) {
+        await openRecent(docs[0]);
+        if (p.paths.length > 1 && currentFilePath === docs[0]) showToast(t().dropOneMd.replace("{name}", baseName(docs[0])));
+        return;
+      }
       const doc = await ensureDocPath();
       if (!doc) return;
       // 落点换算成编辑器位置；阅读模式或落在编辑区外就插在光标处
@@ -1947,7 +2311,7 @@ try {
           links.push(mdImageLink(await invoke<string>("copy_image", { docPath: doc, src })));
         } catch (err) {
           if (String(err) === "not-image") skipped++;
-          else await message(t().imgFail + err, { title: t().errorTitle, kind: "error" });
+          else await showError("img", err);
         }
       }
       if (links.length) {
@@ -1998,7 +2362,8 @@ function imageMime(path: string): string {
 
 function loadLocalImages(root: HTMLElement) {
   root.querySelectorAll<HTMLImageElement>("img").forEach((img) => {
-    const path = resolveLocalSrc(img.getAttribute("src") || "");
+    const src = img.getAttribute("src") || "";
+    const path = resolveLocalSrc(src);
     if (!path) return;
     const cached = imageCache.get(path);
     if (cached) {
@@ -2014,8 +2379,12 @@ function loadLocalImages(root: HTMLElement) {
         img.src = url;
       })
       .catch(() => {
-        img.classList.add("img-missing");
-        img.title = path;
+        // 裂图看不出是什么：换成一行说明，写出找不到的图片路径
+        const note = document.createElement("span");
+        note.className = "img-missing-note";
+        note.textContent = t().imgMissing.replace("{src}", src);
+        note.title = path;
+        img.replaceWith(note);
       })
       .finally(() => img.classList.remove("img-loading"));
   });
@@ -2196,6 +2565,8 @@ async function openQuickSwitch() {
   document.body.appendChild(overlay);
 
   let candidates: string[] = recent.filter((p) => p !== currentFilePath && !missing.has(p));
+  const scanDir = currentFilePath ? dirOf(currentFilePath) : lastDir ?? (recent[0] ? dirOf(recent[0]) : null);
+  let scanning = !!scanDir; // 正在扫描文件夹时，列表里给出"正在查找"
   let shown: string[] = [];
   let active = 0;
 
@@ -2217,7 +2588,14 @@ async function openQuickSwitch() {
       .map((x) => x.p);
     active = Math.min(active, Math.max(0, shown.length - 1));
     list.innerHTML = "";
+    const scanNote = () => {
+      const note = document.createElement("div");
+      note.className = "recent-empty quick-scanning";
+      note.textContent = s.quickScanning;
+      list.appendChild(note);
+    };
     if (!shown.length) {
+      if (scanning) return scanNote();
       const empty = document.createElement("div");
       empty.className = "recent-empty";
       empty.textContent = s.quickEmpty;
@@ -2246,6 +2624,7 @@ async function openQuickSwitch() {
       b.addEventListener("click", () => choose(p));
       list.appendChild(b);
     });
+    if (scanning) scanNote();
     list.children[active]?.scrollIntoView({ block: "nearest" });
   };
   const choose = (p: string) => {
@@ -2281,10 +2660,10 @@ async function openQuickSwitch() {
   input.focus();
 
   // 当前文件夹（向下两层）里的 .md 文件，读到后补进候选
-  const dir = currentFilePath ? dirOf(currentFilePath) : lastDir ?? (recent[0] ? dirOf(recent[0]) : null);
-  if (dir) {
-    const files = await invoke<string[]>("list_md_files", { dir }).catch(() => [] as string[]);
+  if (scanDir) {
+    const files = await invoke<string[]>("list_md_files", { dir: scanDir }).catch(() => [] as string[]);
     if (quickOpen !== close) return;
+    scanning = false;
     const seen = new Set(candidates);
     candidates = candidates.concat(files.filter((f) => f !== currentFilePath && !seen.has(f)));
     render();
