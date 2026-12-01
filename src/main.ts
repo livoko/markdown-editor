@@ -101,7 +101,8 @@ const I18N = {
     optWord: "全字匹配",
     optRegex: "正则表达式",
     noResults: "无结果",
-    exportLabel: "导出",
+    exportLabel: "文件",
+    fileMenuTip: "文件：另存为、历史版本、导出 HTML / PDF",
     exportHtml: "导出 HTML",
     exportPdf: "导出 PDF",
     copyAll: "复制全文（贴到钉钉文档、邮件等会保留格式）",
@@ -177,7 +178,8 @@ const I18N = {
     optWord: "Whole word",
     optRegex: "Regular expression",
     noResults: "No results",
-    exportLabel: "Export",
+    exportLabel: "File",
+    fileMenuTip: "File: Save As, Version History, Export HTML / PDF",
     exportHtml: "Export HTML",
     exportPdf: "Export PDF",
     copyAll: "Copy all (keeps formatting when pasted into docs or email)",
@@ -1422,9 +1424,9 @@ function applyLang() {
   optCaseBtn.title = s.optCase;
   optWordBtn.title = s.optWord;
   optRegexBtn.title = s.optRegex;
-  // 导出菜单
+  // 文件菜单（另存为、历史版本、导出）
   exportBtn.textContent = `${s.exportLabel} ▾`;
-  exportBtn.title = s.exportLabel;
+  exportBtn.title = s.fileMenuTip;
   document.getElementById("save-as")!.textContent = s.saveAs;
   document.getElementById("btn-history")!.textContent = s.history;
   updateStats();
