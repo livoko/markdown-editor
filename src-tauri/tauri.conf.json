@@ -36,7 +36,10 @@
     ],
     "fileAssociations": [
       {
-        "ext": ["md", "markdown"],
+        "ext": [
+          "md",
+          "markdown"
+        ],
         "name": "Markdown Document",
         "description": "Markdown 文档",
         "role": "Editor",
@@ -46,6 +49,16 @@
     "resources": {
       "localization/en.lproj/InfoPlist.strings": "en.lproj/InfoPlist.strings",
       "localization/zh-Hans.lproj/InfoPlist.strings": "zh-Hans.lproj/InfoPlist.strings"
+    },
+    "windows": {
+      "nsis": {
+        "languages": [
+          "SimpChinese",
+          "English"
+        ],
+        "displayLanguageSelector": false,
+        "installMode": "currentUser"
+      }
     }
   }
 }

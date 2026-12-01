@@ -213,7 +213,20 @@ function detectLang(): Lang {
 }
 
 let lang: Lang = detectLang();
-const t = () => I18N[lang];
+
+// ---------- 平台差异 ----------
+const PLATFORM = (navigator.platform || navigator.userAgent || "").toLowerCase();
+const IS_MAC = PLATFORM.includes("mac");
+// 快捷键文案：macOS 用 ⌘ / ⌘⇧，Windows 等显示为 Ctrl+ / Ctrl+Shift+
+function keyLabel(text: string): string {
+  return IS_MAC ? text : text.replace(/⌘⇧/g, "Ctrl+Shift+").replace(/⌘/g, "Ctrl+");
+}
+type Strings = { [K in keyof (typeof I18N)["zh"]]: string };
+const I18N_PLATFORM: Record<Lang, Strings> = {
+  zh: Object.fromEntries(Object.entries(I18N.zh).map(([k, v]) => [k, keyLabel(v)])) as Strings,
+  en: Object.fromEntries(Object.entries(I18N.en).map(([k, v]) => [k, keyLabel(v)])) as Strings,
+};
+const t = () => I18N_PLATFORM[lang];
 
 // ---------- Markdown 渲染器 ----------
 function escapeHtml(s: string): string {
@@ -423,9 +436,24 @@ function suggestedFileName(): string {
   return `${contentStem()}.md`;
 }
 
+// 路径分隔符：macOS 是 /，Windows 是 \（两种都认）
+function lastSep(path: string): number {
+  return Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+}
+
 function dirOf(path: string): string {
-  const i = path.lastIndexOf("/");
-  return i > 0 ? path.slice(0, i) : "/";
+  const i = lastSep(path);
+  if (i > 0) {
+    const dir = path.slice(0, i);
+    return /^[A-Za-z]:$/.test(dir) ? dir + "\\" : dir; // C:\a.md 的目录是 C:\（单写 C: 指当前目录）
+  }
+  return i === 0 ? path[0] : path;
+}
+
+// 拼路径：沿用目录本身的分隔符
+function joinPath(dir: string, name: string): string {
+  const sep = dir.includes("\\") && !dir.includes("/") ? "\\" : "/";
+  return dir.endsWith(sep) ? dir + name : dir + sep + name;
 }
 
 function updateWindowTitle() {
@@ -730,7 +758,7 @@ async function saveFileAs() {
   const dir = currentFilePath ? dirOf(currentFilePath) : lastDir ?? (recent[0] ? dirOf(recent[0]) : null);
   const name = currentFilePath ? baseName(currentFilePath) : suggestedFileName();
   const path = await save({
-    defaultPath: dir ? `${dir}/${name}` : name,
+    defaultPath: dir ? joinPath(dir, name) : name,
     filters: [{ name: t().mdFilter, extensions: ["md", "markdown"] }],
   });
   if (!path) return; // 用户取消
@@ -1066,12 +1094,12 @@ function removeRecent(path: string) {
 }
 
 function baseName(path: string): string {
-  return path.split("/").pop() || path;
+  return path.split(/[\\/]/).pop() || path;
 }
 
 // 文件所在目录（去掉文件名和开头的 /，配合 rtl 左省略保留最深目录）
 function parentDir(path: string): string {
-  const i = path.lastIndexOf("/");
+  const i = lastSep(path);
   const dir = i > 0 ? path.slice(0, i) : path;
   return dir.replace(/^\//, "");
 }
@@ -1164,7 +1192,7 @@ async function openRecent(path: string) {
 function setSidebarCollapsed(collapsed: boolean) {
   appEl.classList.toggle("sidebar-collapsed", collapsed);
   const label = collapsed ? t().expand : t().collapse;
-  sidebarToggle.title = `${label} (⌘\\)`;
+  sidebarToggle.title = keyLabel(`${label} (⌘\\)`);
   sidebarToggle.setAttribute("aria-label", label);
   try {
     localStorage.setItem("sidebarCollapsed", collapsed ? "1" : "0");
@@ -1403,11 +1431,11 @@ function applyLang() {
     el.textContent = text;
     if (title) el.title = title;
   };
-  setText("btn-new", s.new, `${s.new} (⌘N)`);
-  setText("btn-open", s.open, `${s.open} (⌘O)`);
-  setText("btn-save", s.save, `${s.save} (⌘S)`);
-  setText("mode-edit", s.edit, `${s.editMode} (⌘E)`);
-  setText("mode-read", s.read, `${s.readMode} (⌘E)`);
+  setText("btn-new", s.new, keyLabel(`${s.new} (⌘N)`));
+  setText("btn-open", s.open, keyLabel(`${s.open} (⌘O)`));
+  setText("btn-save", s.save, keyLabel(`${s.save} (⌘S)`));
+  setText("mode-edit", s.edit, keyLabel(`${s.editMode} (⌘E)`));
+  setText("mode-read", s.read, keyLabel(`${s.readMode} (⌘E)`));
   sidebarTitle.textContent = s.recentTitle;
   recentClearBtn.title = s.clearAll;
   recentClearBtn.setAttribute("aria-label", s.clearAll);
@@ -1430,7 +1458,7 @@ function applyLang() {
   document.getElementById("save-as")!.textContent = s.saveAs;
   document.getElementById("btn-history")!.textContent = s.history;
   updateStats();
-  document.getElementById("save-as")!.title = `${s.saveAs} (⌘⇧S)`;
+  document.getElementById("save-as")!.title = keyLabel(`${s.saveAs} (⌘⇧S)`);
   document.getElementById("export-html")!.textContent = s.exportHtml;
   document.getElementById("export-pdf")!.textContent = s.exportPdf;
   if (!copyBtn.classList.contains("copied")) copyBtn.title = s.copyAll;
@@ -1944,18 +1972,21 @@ function resolveLocalSrc(src: string): string | null {
   } catch {
     p = src;
   }
-  p = p.split(/[?#]/)[0];
-  if (!p.startsWith("/")) {
+  p = p.split(/[?#]/)[0].replace(/^\/([A-Za-z]:)/, "$1"); // file:///C:/… → C:/…
+  const isAbs = p.startsWith("/") || /^[A-Za-z]:[\\/]/.test(p) || p.startsWith("\\\\");
+  if (!isAbs) {
     if (!currentFilePath) return null;
-    p = `${dirOf(currentFilePath)}/${p}`;
+    p = joinPath(dirOf(currentFilePath), p);
   }
+  // 规范化 . 和 ..；Windows 路径（盘符 / 网络共享）用 \ 拼回去
+  const drive = /^[A-Za-z]:/.exec(p)?.[0] ?? (p.startsWith("\\\\") ? "\\" : "");
   const parts: string[] = [];
-  for (const seg of p.split("/")) {
+  for (const seg of p.slice(drive.length).split(/[\\/]/)) {
     if (seg === "" || seg === ".") continue;
     if (seg === "..") parts.pop();
     else parts.push(seg);
   }
-  return "/" + parts.join("/");
+  return drive ? `${drive}\\${parts.join("\\")}` : "/" + parts.join("/");
 }
 
 function imageMime(path: string): string {

@@ -30,3 +30,6 @@ base64 = "0.22"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSURL", "NSData", "NSError", "NSString", "NSArray"] }
 
+# Windows / Linux：双击 .md 时若 App 已开着，交给已有窗口打开，不再开第二个
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+tauri-plugin-single-instance = "2"

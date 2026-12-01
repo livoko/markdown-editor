@@ -423,7 +423,7 @@ fn store_bookmarks(app: &tauri::AppHandle, map: &BookmarkMap) {
 
 // 已进废纸篓的文件视为找不到（书签能追到废纸篓里去）
 fn in_trash(path: &str) -> bool {
-    path.contains("/.Trash/") || path.contains("/.Trashes/")
+    path.contains("/.Trash/") || path.contains("/.Trashes/") || path.contains("\\$Recycle.Bin\\")
 }
 
 /// 只保留列表里的路径；文件还在的重新生成书签（顺带刷新过期书签），已失效的保留旧书签以便日后找回
@@ -488,6 +488,10 @@ fn resolve_recent(app: tauri::AppHandle, list: Vec<String>) -> Vec<RecentStatus>
 // 按文件名在 Spotlight 里找同名 .md：只留文件名完全一致、确实存在、不在废纸篓的，最多 20 条
 #[tauri::command]
 fn search_by_name(name: String) -> Vec<String> {
+    // Spotlight 只有 macOS 有；其他系统直接返回空，前端会走「重新定位 / 移除」
+    if !cfg!(target_os = "macos") {
+        return vec![];
+    }
     let out = match std::process::Command::new("/usr/bin/mdfind").arg("-name").arg(&name).output() {
         Ok(o) => o,
         Err(_) => return vec![],
@@ -534,12 +538,37 @@ fn clear_draft(app: tauri::AppHandle) {
     }
 }
 
+// 启动参数里第一个存在的文件（跳过程序自身路径）
+#[cfg(not(target_os = "macos"))]
+fn file_arg(argv: &[String]) -> Option<String> {
+    argv.iter().skip(1).find(|a| !a.starts_with('-') && Path::new(a).is_file()).cloned()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+
+    // Windows / Linux：双击 .md 打开时文件路径在启动参数里；App 已在运行则转给已有窗口
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+        if let Some(path) = file_arg(&argv) {
+            let _ = app.emit("open-file", path);
+        }
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+        }
+    }));
+
+    #[cfg(not(target_os = "macos"))]
+    let initial_file = file_arg(&std::env::args().collect::<Vec<_>>());
+    #[cfg(target_os = "macos")]
+    let initial_file: Option<String> = None;
+
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .manage(PendingFile(Mutex::new(None)))
+        .manage(PendingFile(Mutex::new(initial_file)))
         .invoke_handler(tauri::generate_handler![
             read_file,
             write_file,
