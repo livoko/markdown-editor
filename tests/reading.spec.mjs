@@ -223,3 +223,63 @@ test("选择器支持方向键和回车，偏好写入失败时仍能阅读并�
   await expect(page.locator(".toast")).toContainText("无法保存偏好");
   await expect(page.locator("#size-picker")).toBeHidden();
 });
+
+const alignmentSample = `# 阅读字号
+
+正文与表格共用左右边界。
+
+## 方案评审
+
+| 编号 | 待确认问题 | 可选方案 |
+| --- | --- | --- |
+| DEM-05 | 已归档的项目需要再次调整时，原有记录如何处理？ | A. 创建一个新版本并保存原记录<br>B. 在原记录中补充说明并标记日期 |
+
+---
+
+`;
+
+async function checkReadingEdges(page) {
+  const edges = await page.locator("#preview").evaluate(preview => {
+    const heading = preview.querySelector("h1").getBoundingClientRect();
+    const elements = preview.querySelectorAll("h2, p, hr, .table-scroll");
+    const offsets = [...elements].flatMap(el => {
+      const box = el.getBoundingClientRect();
+      return [box.left - heading.left, box.right - heading.right];
+    });
+    return { offsets, pageOverflow: preview.scrollWidth - preview.clientWidth };
+  });
+  expect(Math.max(...edges.offsets.map(Math.abs))).toBeLessThanOrEqual(1);
+  expect(edges.pageOverflow).toBe(0);
+}
+
+test("三列表格的两侧边框与标题、正文和分割线对齐", async ({ page, openDocument }) => {
+  await openDocument(alignmentSample);
+  for (const width of [1280, 1600, 880]) {
+    await page.setViewportSize({ width, height: 480 });
+    await checkReadingEdges(page);
+    const scroll = page.locator(".table-scroll");
+    if (width >= 1280) {
+      expect(await scroll.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      const table = await scroll.locator("table").boundingBox();
+      const heading = await page.locator("#preview h1").boundingBox();
+      expect(Math.abs(table.x - heading.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(table.x + table.width - heading.x - heading.width)).toBeLessThanOrEqual(1);
+    }
+  }
+});
+
+test("多张表随同一正文列对齐，宽屏保留八列，窄屏只滚动表格", async ({ page, openDocument }) => {
+  await openDocument(alignmentSample + review);
+  await page.setViewportSize({ width: 1600, height: 720 });
+  await checkReadingEdges(page);
+  const wide = page.locator(".table-scroll").last();
+  expect(await wide.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.setViewportSize({ width: 880, height: 480 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  for (let level = 1; level <= 5; level++) {
+    await page.click("#size-toggle");
+    await page.click('[data-level="' + level + '"]');
+    await checkReadingEdges(page);
+    expect(await wide.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  }
+});

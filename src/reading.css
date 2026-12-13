@@ -116,14 +116,16 @@
 #preview code { font-size: max(var(--reading-min-text), 0.88em); }
 #preview pre code { font-size: max(var(--reading-min-text), 0.86em); }
 
-/* 正文保持原有行长，宽表单独使用两侧的空余宽度。 */
-#preview:has(> .table-scroll) {
+/* 标题、分割线和表格共用一列。宽表可撑宽整列，超出阅读区后只在表内滚动。 */
+#preview:has(> .reading-column) {
   max-width: var(--reading-table);
   padding-inline: var(--reading-inset);
 }
 
-#preview:has(> .table-scroll) > :not(.table-scroll) {
-  max-width: var(--reading-column);
+#preview > .reading-column {
+  width: min-content;
+  min-width: min(100%, var(--reading-column));
+  max-width: 100%;
   margin-inline: auto;
 }
 

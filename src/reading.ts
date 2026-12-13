@@ -154,6 +154,12 @@ export function enableTableBreaks(md: MarkdownIt) {
 
 // 只改变阅读视图。保留原生表格布局和 Markdown 中指定的列对齐方式。
 export function formatTables(preview: HTMLElement) {
+  if (preview.querySelector(":scope > table")) {
+    const column = document.createElement("div");
+    column.className = "reading-column";
+    while (preview.firstChild) column.appendChild(preview.firstChild);
+    preview.appendChild(column);
+  }
   for (const table of preview.querySelectorAll("table")) {
     const scroll = document.createElement("div");
     scroll.className = "table-scroll";
