@@ -1,3 +1,4 @@
+import { showHistoryDialog, type SnapshotInfo } from "./history";
 import { copyDocument } from "./clipboard";
 import { initReadingSize, formatTables, enableTableBreaks } from "./reading";
 import { EditorView, basicSetup } from "codemirror";
@@ -30,6 +31,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
 // ---------- 应用状态 ----------
+let historySession: AbortController | undefined;
 let currentFilePath: string | null = null; // 当前文件绝对路径，null = 未保存的新文件
 let isDirty = false; // 是否有未保存的修改
 let loadingContent = false; // 程序化写入内容时置 true，避免误判为"用户修改"
@@ -116,8 +118,13 @@ const I18N = {
     historyTitle: "历史版本",
     historyNone: "这个文件还没有历史版本。保存过之后才会有。",
     historyRestore: "恢复此版本",
-    historyRestored: "已恢复到 {time} 的版本，按 ⌘Z 可撤销",
-    historyHint: "恢复前会先把当前内容也存一份历史",
+    historyRestored: "已恢复到 {time} 的版本，在编辑模式按 ⌘Z 可撤销",
+    historyHint: "恢复前会先备份当前内容",
+    historyLoading: "正在读取版本…",
+    historyListFailed: "无法读取历史版本列表，请检查文件权限后重试",
+    historyReadFailed: "无法读取此版本，请重试或选择其他版本。",
+    historySaving: "正在备份当前内容…",
+    historyBackupFailed: "无法备份当前内容，未恢复。请检查磁盘空间和写入权限后重试。",
     statChars: "{n} 字",
     statMinutes: "约 {m} 分钟读完",
     statSelected: "已选 {n} 字",
@@ -244,8 +251,13 @@ const I18N = {
     historyTitle: "Version History",
     historyNone: "No history for this file yet. Versions are kept after you save.",
     historyRestore: "Restore this version",
-    historyRestored: "Restored the version from {time}. Press ⌘Z to undo.",
-    historyHint: "The current content is saved to history before restoring",
+    historyRestored: "Restored the version from {time}. Press ⌘Z in edit mode to undo.",
+    historyHint: "Current content is backed up before restoring.",
+    historyLoading: "Loading version…",
+    historyListFailed: "Could not load version history. Check file permissions and retry.",
+    historyReadFailed: "Could not read this version. Retry or select another version.",
+    historySaving: "Backing up current content…",
+    historyBackupFailed: "Could not back up this document. Nothing was restored. Check disk space and permissions, then retry.",
     statChars: "{n} words",
     statMinutes: "~{m} min read",
     statSelected: "{n} selected",
@@ -323,7 +335,7 @@ function keyLabel(text: string): string {
 function platformText(text: string, explorer: string): string {
   return IS_MAC ? text : keyLabel(text).replace(/Finder/g, explorer);
 }
-type Strings = { [K in keyof (typeof I18N)["zh"]]: string };
+export type Strings = { [K in keyof (typeof I18N)["zh"]]: string };
 const I18N_PLATFORM: Record<Lang, Strings> = {
   zh: Object.fromEntries(Object.entries(I18N.zh).map(([k, v]) => [k, platformText(v, "资源管理器")])) as Strings,
   en: Object.fromEntries(Object.entries(I18N.en).map(([k, v]) => [k, platformText(v, "File Explorer")])) as Strings,
@@ -460,6 +472,7 @@ function getContent(): string {
 }
 
 function setContent(text: string) {
+  historySession?.abort(); // 换文档或重新载入时丢弃旧文档的历史请求
   loadingContent = true;
   // 换成全新的 EditorState：撤销历史一并清空，避免 ⌘Z 退回到上一个文件的内容
   editor.setState(EditorState.create({ doc: text, extensions: editorExtensions }));
@@ -2393,8 +2406,6 @@ function loadLocalImages(root: HTMLElement) {
 // =====================================================================
 // 历史版本
 // =====================================================================
-type SnapshotInfo = { ts: number; size: number; preview: string };
-
 function fmtTime(ts: number): string {
   const d = new Date(ts);
   const p = (n: number) => String(n).padStart(2, "0");
@@ -2408,117 +2419,44 @@ function fmtTime(ts: number): string {
 }
 
 async function openHistory() {
+  historySession?.abort();
+  const session = new AbortController();
+  historySession = session;
+  if (isAutoFile) await flushAutoSave(); // 自动保存可能重命名文件，完成后再取路径
+  if (session.signal.aborted) return;
   const path = currentFilePath;
-  if (!path) {
-    showToast(t().historyNone);
-    return;
-  }
-  if (isAutoFile) await flushAutoSave();
-  const items = await invoke<SnapshotInfo[]>("list_history", { path }).catch(() => [] as SnapshotInfo[]);
-  if (!items.length) {
-    showToast(t().historyNone);
-    return;
-  }
   const s = t();
-  const overlay = document.createElement("div");
-  overlay.className = "picker-overlay";
-  const box = document.createElement("div");
-  box.className = "picker history-box";
-  box.setAttribute("role", "dialog");
-  const title = document.createElement("div");
-  title.className = "picker-title";
-  title.textContent = `${s.historyTitle} · ${baseName(path)}`;
-  const body = document.createElement("div");
-  body.className = "history-body";
-  const list = document.createElement("div");
-  list.className = "history-list";
-  const preview = document.createElement("pre");
-  preview.className = "history-preview";
-  body.append(list, preview);
-  const footer = document.createElement("div");
-  footer.className = "history-footer";
-  const hint = document.createElement("span");
-  hint.className = "history-hint";
-  hint.textContent = s.historyHint;
-  const cancel = document.createElement("button");
-  cancel.type = "button";
-  cancel.className = "picker-cancel";
-  cancel.textContent = s.btnCancel;
-  const restore = document.createElement("button");
-  restore.type = "button";
-  restore.className = "history-restore";
-  restore.textContent = s.historyRestore;
-  footer.append(hint, cancel, restore);
-  box.append(title, body, footer);
-  overlay.appendChild(box);
-  document.body.appendChild(overlay);
+  if (!path) return showToast(s.historyNone);
+  let items: SnapshotInfo[];
+  try {
+    items = await invoke<SnapshotInfo[]>("list_history", { path });
+  } catch {
+    if (!session.signal.aborted && path === currentFilePath) {
+      showToast(s.historyListFailed, { action: { label: s.btnRetry, run: () => { if (!session.signal.aborted) openHistory(); } } });
+    }
+    return;
+  }
+  if (session.signal.aborted || path !== currentFilePath) return;
+  if (!items.length) return showToast(s.historyNone);
 
-  let active = 0;
-  let activeText = "";
-  const buttons: HTMLButtonElement[] = [];
-  const close = () => {
-    document.removeEventListener("keydown", onKey, true);
-    overlay.remove();
-    editor.focus();
-  };
-  const select = async (i: number) => {
-    active = i;
-    buttons.forEach((b, j) => b.classList.toggle("active", j === i));
-    buttons[i].scrollIntoView({ block: "nearest" });
-    preview.textContent = "…";
-    const ts = items[i].ts;
-    const text = await invoke<string>("read_history", { path, ts }).catch(() => "");
-    if (active === i) {
-      activeText = text;
-      preview.textContent = text;
-      preview.scrollTop = 0;
-    }
-  };
-  items.forEach((it, i) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "history-item";
-    const tm = document.createElement("span");
-    tm.className = "recent-name";
-    tm.textContent = fmtTime(it.ts);
-    const meta = document.createElement("span");
-    meta.className = "recent-path history-meta";
-    meta.textContent = `${s.statChars.replace("{n}", it.size.toLocaleString())} · ${it.preview}`;
-    b.append(tm, meta);
-    b.addEventListener("click", () => select(i));
-    list.appendChild(b);
-    buttons.push(b);
+  const doc = editor.state.doc;
+  appEl.inert = true;
+  session.signal.addEventListener("abort", () => {
+    appEl.inert = false;
+    if (mode === "edit") editor.focus();
+    else exportBtn.focus();
+  }, { once: true });
+  showHistoryDialog({
+    session, path, name: baseName(path), items, s, fmtTime,
+    isCurrent: () => currentFilePath === path && editor.state.doc === doc,
+    getContent,
+    apply(text, ts) {
+      // 一次普通编辑替换全文，保留撤销历史。
+      editor.dispatch({ changes: { from: 0, to: doc.length, insert: text } });
+      if (mode === "read") renderPreview();
+      showToast(s.historyRestored.replace("{time}", fmtTime(ts)));
+    },
   });
-  const doRestore = async () => {
-    if (!activeText && items[active]) activeText = await invoke<string>("read_history", { path, ts: items[active].ts }).catch(() => "");
-    if (!activeText || currentFilePath !== path) return close();
-    await invoke("snapshot_now", { path, contents: getContent() }).catch(() => {});
-    // 用一次普通编辑替换全文：撤销历史保留，⌘Z 能退回恢复前
-    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: activeText } });
-    if (mode === "read") renderPreview();
-    showToast(s.historyRestored.replace("{time}", fmtTime(items[active].ts)));
-    close();
-  };
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      close();
-    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      e.stopPropagation();
-      const next = Math.max(0, Math.min(items.length - 1, active + (e.key === "ArrowDown" ? 1 : -1)));
-      if (next !== active) select(next);
-    }
-  };
-  cancel.addEventListener("click", close);
-  restore.addEventListener("click", doRestore);
-  overlay.addEventListener("click", (e) => {
-    if (e.target === overlay) close();
-  });
-  document.addEventListener("keydown", onKey, true);
-  select(0);
-  buttons[0]?.focus();
 }
 
 // =====================================================================

@@ -12,6 +12,7 @@ export const test = base.extend({
         const path = "/demo/notes.md";
         const state = window.desktop = {
           calls: [], files: { [path]: content }, recent: [], answers: [], failWrite: false,
+          openFile: path => handlers["open-file"]({ event: "open-file", payload: path }),
           close: () => handlers["tauri://close-requested"]({ event: "tauri://close-requested" }),
         };
         window.__TAURI_INTERNALS__ = {

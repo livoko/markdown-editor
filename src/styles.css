@@ -1137,6 +1137,15 @@ body {
   cursor: pointer;
 }
 
+.history-restore:disabled, .history-item:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.history-footer button { flex: none; }
+.history-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.history-box .picker-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* ---------- ⌘P 快速切换：靠上显示的搜索框 ---------- */
 .picker-overlay.quick-overlay {
   align-items: flex-start;

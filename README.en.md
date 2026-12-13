@@ -27,7 +27,7 @@ A clean desktop Markdown editor for macOS and Windows with separate reading and 
 - **File association**: can be set as the default app for `.md` files, double-click to open from Finder
 - **Export to HTML / PDF** (HTML is a self-contained styled file; PDF via system print)
 - Follows the **system light/dark theme**
-- Automatic naming and saving for new documents, manual saving for existing files, Save As and version history
+- Automatic naming and saving for new documents, manual saving for existing files, Save As and version history. Restore is enabled only after the selected version loads. A failed backup stops the restore. You can undo a restore in edit mode.
 - Paste images into a sibling `assets/` folder, switch files quickly, find and replace, and switch between English and Chinese
 
 ## Shortcuts

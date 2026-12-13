@@ -59,16 +59,21 @@ fn history_dir(app: &tauri::AppHandle, path: &str) -> Option<PathBuf> {
 }
 
 // 按时间从新到旧列出快照时间戳
-fn snapshot_stamps(dir: &Path) -> Vec<u128> {
-    let mut v: Vec<u128> = fs::read_dir(dir)
-        .map(|rd| {
-            rd.filter_map(|e| e.ok())
-                .filter_map(|e| e.file_name().to_string_lossy().strip_suffix(".md")?.parse().ok())
-                .collect()
-        })
-        .unwrap_or_default();
+fn snapshot_stamps(dir: &Path) -> Result<Vec<u128>, String> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) => return Err(e.to_string()),
+    };
+    let mut v = vec![];
+    for entry in entries {
+        let name = entry.map_err(|e| e.to_string())?.file_name();
+        if let Some(ts) = name.to_string_lossy().strip_suffix(".md").and_then(|s| s.parse::<u128>().ok()) {
+            v.push(ts);
+        }
+    }
     v.sort_unstable_by(|a, b| b.cmp(a));
-    v
+    Ok(v)
 }
 
 fn take_snapshot(app: &tauri::AppHandle, path: &str, contents: &str, force: bool) -> Result<bool, String> {
@@ -82,7 +87,7 @@ fn snapshot_into(dir: &Path, path: &str, contents: &str, force: bool) -> Result<
     }
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let _ = fs::write(dir.join("path.txt"), path);
-    let stamps = snapshot_stamps(dir);
+    let stamps = snapshot_stamps(dir)?;
     let now = now_ms();
     if let Some(&latest) = stamps.first() {
         // 和最新一份完全相同就不重复存
@@ -111,27 +116,21 @@ fn snapshot_now(app: tauri::AppHandle, path: String, contents: String) -> Result
 struct SnapshotInfo {
     ts: u64,
     size: usize,
-    preview: String,
+    preview: Option<String>,
 }
 
 #[tauri::command]
-fn list_history(app: tauri::AppHandle, path: String) -> Vec<SnapshotInfo> {
-    let Some(dir) = history_dir(&app, &path) else { return vec![] };
-    snapshot_stamps(&dir)
-        .into_iter()
-        .filter_map(|ts| {
-            let text = fs::read_to_string(dir.join(format!("{ts}.md"))).ok()?;
-            let preview: String = text
-                .lines()
-                .map(str::trim)
-                .find(|l| !l.is_empty())
-                .unwrap_or("")
-                .chars()
-                .take(60)
-                .collect();
-            Some(SnapshotInfo { ts: ts as u64, size: text.chars().count(), preview })
-        })
-        .collect()
+fn list_history(app: tauri::AppHandle, path: String) -> Result<Vec<SnapshotInfo>, String> {
+    let dir = history_dir(&app, &path).ok_or("无法定位配置目录")?;
+    Ok(snapshot_stamps(&dir)?.into_iter().map(|ts| {
+        // 单份快照损坏时保留它的时间，其他版本仍可正常查看。
+        let text = fs::read_to_string(dir.join(format!("{ts}.md"))).ok();
+        let size = text.as_ref().map_or(0, |s| s.chars().count());
+        let preview = text.map(|s| {
+            s.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").chars().take(60).collect()
+        });
+        SnapshotInfo { ts: ts as u64, size, preview }
+    }).collect())
 }
 
 #[tauri::command]
@@ -675,6 +674,14 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_list_distinguishes_missing_and_unreadable_directories() {
+        let path = tmp("history").join("snapshots");
+        assert!(snapshot_stamps(&path).unwrap().is_empty());
+        fs::write(&path, "not a directory").unwrap();
+        assert!(snapshot_stamps(&path).is_err());
+    }
+
+    #[test]
     fn snapshot_throttle_and_dedupe() {
         let d = tmp("snap");
         assert!(snapshot_into(&d, "/a.md", "v1", false).unwrap()); // 第一份必存
@@ -683,7 +690,7 @@ mod tests {
         assert!(snapshot_into(&d, "/a.md", "v2", true).unwrap()); // 手动保存必存
         assert!(!snapshot_into(&d, "/a.md", "v2", true).unwrap()); // 内容相同不重复
         assert!(!snapshot_into(&d, "/a.md", "   ", true).unwrap()); // 空内容不存
-        assert_eq!(snapshot_stamps(&d).len(), 2);
+        assert_eq!(snapshot_stamps(&d).unwrap().len(), 2);
     }
 
     #[test]
@@ -693,7 +700,7 @@ mod tests {
             fs::write(d.join(format!("{}.md", 1000 + i)), format!("old{i}")).unwrap();
         }
         assert!(snapshot_into(&d, "/a.md", "new", true).unwrap());
-        assert_eq!(snapshot_stamps(&d).len(), SNAPSHOT_KEEP);
+        assert_eq!(snapshot_stamps(&d).unwrap().len(), SNAPSHOT_KEEP);
     }
 
     #[test]
