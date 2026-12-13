@@ -1,3 +1,4 @@
+import { copyDocument } from "./clipboard";
 import { initReadingSize, formatTables, enableTableBreaks } from "./reading";
 import { EditorView, basicSetup } from "codemirror";
 import { EditorState, Compartment, Prec } from "@codemirror/state";
@@ -52,9 +53,10 @@ const I18N = {
     open: "打开",
     save: "保存",
     recentTitle: "最近打开",
-    clearAll: "清空全部记录",
-    collapse: "收起侧边栏",
-    expand: "展开侧边栏",
+    clearAll: "清空最近打开记录",
+    clearTip: "仅清除最近打开记录，不会删除文件",
+    collapse: "收起最近文件",
+    expand: "展开最近文件",
     edit: "编辑",
     read: "阅读",
     editMode: "编辑模式",
@@ -109,7 +111,7 @@ const I18N = {
     fileMenuTip: "文件：另存为、历史版本、导出 HTML / PDF",
     exportHtml: "导出 HTML",
     exportPdf: "导出 PDF",
-    copyAll: "复制全文（贴到钉钉文档、邮件等会保留格式）",
+    copyAll: "复制全文",
     history: "历史版本…",
     historyTitle: "历史版本",
     historyNone: "这个文件还没有历史版本。保存过之后才会有。",
@@ -125,7 +127,8 @@ const I18N = {
     dropOnlyImages: "只能拖入图片，其他文件已忽略",
     quickPlaceholder: "输入文件名查找…（↑↓ 选择，回车打开）",
     quickEmpty: "没有匹配的文件",
-    copied: "已复制",
+    copied: "已复制全文",
+    copyFailed: "复制失败，请检查剪贴板权限后重试",
     // 保存状态（标题旁）
     statusAuto: "已自动保存",
     statusSaving: "保存中…",
@@ -137,7 +140,7 @@ const I18N = {
     statusLastSaved: "最后保存：{time}",
     statusManualTip: "这个文件要按 ⌘S 保存",
     statusFailTip: "自动保存失败，点击查看原因并处理",
-    autoSaveFailToast: "自动保存失败，内容还在编辑器里，没有丢",
+    autoSaveFailToast: "最近的修改尚未保存。请重试或另存为。",
     btnView: "查看",
     btnRetry: "重试",
     autoSaveFailPrompt: "“{name}”的修改没能写进文件。",
@@ -178,9 +181,10 @@ const I18N = {
     open: "Open",
     save: "Save",
     recentTitle: "Recent",
-    clearAll: "Clear all",
-    collapse: "Collapse sidebar",
-    expand: "Expand sidebar",
+    clearAll: "Clear recent files",
+    clearTip: "Clear the recent list without deleting any files",
+    collapse: "Hide recent files",
+    expand: "Show recent files",
     edit: "Edit",
     read: "Read",
     editMode: "Edit mode",
@@ -235,7 +239,7 @@ const I18N = {
     fileMenuTip: "File: Save As, Version History, Export HTML / PDF",
     exportHtml: "Export HTML",
     exportPdf: "Export PDF",
-    copyAll: "Copy all (keeps formatting when pasted into docs or email)",
+    copyAll: "Copy all",
     history: "Version History…",
     historyTitle: "Version History",
     historyNone: "No history for this file yet. Versions are kept after you save.",
@@ -252,6 +256,7 @@ const I18N = {
     quickPlaceholder: "Type a file name… (↑↓ to select, Enter to open)",
     quickEmpty: "No matching files",
     copied: "Copied",
+    copyFailed: "Copy failed. Check clipboard access and try again.",
     statusAuto: "Saved automatically",
     statusSaving: "Saving…",
     statusUnsaved: "Unsaved",
@@ -262,7 +267,7 @@ const I18N = {
     statusLastSaved: "Last saved: {time}",
     statusManualTip: "Press ⌘S to save this file",
     statusFailTip: "Autosave failed. Click to see why and fix it",
-    autoSaveFailToast: "Autosave failed. Your text is still in the editor",
+    autoSaveFailToast: "Changes not saved. Retry or save as a new file.",
     btnView: "View",
     btnRetry: "Retry",
     autoSaveFailPrompt: "Changes to “{name}” could not be written to the file.",
@@ -591,6 +596,7 @@ function renderSaveStatus() {
   saveStatusEl.textContent = text;
   saveStatusEl.className = "save-status" + (cls ? " " + cls : "") + (text ? "" : " hidden");
   saveStatusEl.title = tip;
+  saveStatusEl.dataset.action = s.btnView;
   saveStatusEl.tabIndex = saveFailed ? 0 : -1;
   // 有路径时点文件名可在 Finder 中定位
   filenameEl.classList.toggle("has-path", !!currentFilePath);
@@ -727,8 +733,11 @@ function switchMode(next: "edit" | "read") {
   void showEl.offsetWidth;
   showEl.classList.add("pane-enter");
 
-  document.getElementById("mode-edit")!.classList.toggle("active", !isRead);
-  document.getElementById("mode-read")!.classList.toggle("active", isRead);
+  for (const button of document.querySelectorAll(".mode-switch button")) {
+    const active = button.id === "mode-" + mode;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
 
   if (!isRead) editor.focus();
 }
@@ -1008,11 +1017,12 @@ async function writePath(path: string): Promise<boolean> {
   while (autoSaving) await autoSaving;
   cancelAutoSave();
   let release!: () => void;
+  const contents = getContent();
   const lock = new Promise<void>((r) => (release = r));
   autoSaving = lock;
   let error: unknown = null;
   try {
-    await invoke("write_file", { path, contents: getContent(), manual: true });
+    await invoke("write_file", { path, contents, manual: true });
   } catch (e) {
     error = e;
   } finally {
@@ -1035,8 +1045,10 @@ async function writePath(path: string): Promise<boolean> {
   lastDir = dirOf(path);
   saveFailed = false;
   lastSavedAt = Date.now();
-  savedFlashUntil = lastSavedAt + 2000;
-  setDirty(false);
+  // 只确认这次写出的内容，写入期间继续输入的修改仍需保存。
+  const changed = getContent() !== contents;
+  savedFlashUntil = changed ? 0 : lastSavedAt + 2000;
+  setDirty(changed);
   window.setTimeout(renderSaveStatus, 2100);
   addRecent(path);
   if (wasUntitled) clearDraft();
@@ -1527,6 +1539,8 @@ async function openRecent(path: string) {
 // ---------- 侧边栏收起/展开 ----------
 function setSidebarCollapsed(collapsed: boolean) {
   appEl.classList.toggle("sidebar-collapsed", collapsed);
+  document.getElementById("recent-sidebar")!.inert = collapsed;
+  sidebarToggle.setAttribute("aria-expanded", String(!collapsed));
   const label = collapsed ? t().expand : t().collapse;
   sidebarToggle.title = keyLabel(`${label} (⌘\\)`);
   sidebarToggle.setAttribute("aria-label", label);
@@ -1702,11 +1716,12 @@ function exportPdf() {
 
 function toggleExportMenu(e: Event) {
   e.stopPropagation();
-  exportMenu.classList.toggle("hidden");
+  exportBtn.setAttribute("aria-expanded", String(!exportMenu.classList.toggle("hidden")));
 }
 
 function closeExportMenu() {
   exportMenu.classList.add("hidden");
+  exportBtn.setAttribute("aria-expanded", "false");
 }
 
 // ---------- 复制全文（Markdown 源码，两种模式都可用） ----------
@@ -1716,49 +1731,21 @@ let copiedTimer: number | undefined;
 async function copyAll() {
   const text = getContent();
   const html = buildRichHtml(text);
-  let done = false;
-  const onCopy = (e: ClipboardEvent) => {
-    if (!e.clipboardData) return;
-    e.clipboardData.setData("text/html", html);
-    e.clipboardData.setData("text/plain", text);
-    e.preventDefault();
-    done = true;
-  };
-  // 用临时选区触发一次系统复制，在 copy 事件里换成我们准备好的两份内容（WKWebView 下最稳）
-  const ta = document.createElement("textarea");
-  ta.value = text || " ";
-  ta.style.position = "fixed";
-  ta.style.opacity = "0";
-  document.body.appendChild(ta);
-  ta.select();
-  document.addEventListener("copy", onCopy);
+  if (copiedTimer) clearTimeout(copiedTimer);
+  copyBtn.classList.remove("copied");
+  copyBtn.dataset.tip = t().copyAll;
   try {
-    document.execCommand("copy");
+    await copyDocument(text, html);
   } catch {
-    /* 下面回退 */
+    showToast(t().copyFailed);
+    return;
   }
-  document.removeEventListener("copy", onCopy);
-  document.body.removeChild(ta);
-  if (!done) {
-    try {
-      await navigator.clipboard.write([
-        new ClipboardItem({
-          "text/html": new Blob([html], { type: "text/html" }),
-          "text/plain": new Blob([text], { type: "text/plain" }),
-        }),
-      ]);
-    } catch {
-      await navigator.clipboard.writeText(text).catch(() => {});
-    }
-  }
-  editor.focus();
   // 成功反馈：切绿色对勾 + tooltip，1.5s 后还原
   copyBtn.classList.add("copied");
-  copyBtn.title = t().copied;
-  if (copiedTimer) clearTimeout(copiedTimer);
+  copyBtn.dataset.tip = t().copied;
   copiedTimer = window.setTimeout(() => {
     copyBtn.classList.remove("copied");
-    copyBtn.title = t().copyAll;
+    copyBtn.dataset.tip = t().copyAll;
   }, 1500);
 }
 
@@ -1772,11 +1759,12 @@ function applyLang() {
   };
   setText("btn-new", s.new, keyLabel(`${s.new} (⌘N)`));
   setText("btn-open", s.open, keyLabel(`${s.open} (⌘O)`));
-  setText("btn-save", s.save, keyLabel(`${s.save} (⌘S)`));
+  saveBtn.setAttribute("aria-label", s.save);
+  saveBtn.dataset.tip = keyLabel(`${s.save} (⌘S)`);
   setText("mode-edit", s.edit, keyLabel(`${s.editMode} (⌘E)`));
   setText("mode-read", s.read, keyLabel(`${s.readMode} (⌘E)`));
   sidebarTitle.textContent = s.recentTitle;
-  recentClearBtn.title = s.clearAll;
+  recentClearBtn.title = s.clearTip;
   recentClearBtn.setAttribute("aria-label", s.clearAll);
   readingSize.setLanguage(lang);
   langToggle.textContent = s.langLabel;
@@ -1801,7 +1789,8 @@ function applyLang() {
   document.getElementById("save-as")!.title = keyLabel(`${s.saveAs} (⌘⇧S)`);
   document.getElementById("export-html")!.textContent = s.exportHtml;
   document.getElementById("export-pdf")!.textContent = s.exportPdf;
-  if (!copyBtn.classList.contains("copied")) copyBtn.title = s.copyAll;
+  copyBtn.setAttribute("aria-label", s.copyAll);
+  copyBtn.dataset.tip = copyBtn.classList.contains("copied") ? s.copied : s.copyAll;
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
   // 依赖语言的动态区一并刷新
   setSidebarCollapsed(appEl.classList.contains("sidebar-collapsed")); // 刷新收起按钮 title
@@ -1850,7 +1839,7 @@ saveStatusEl.addEventListener("click", () => {
   if (saveFailed) showSaveFailDialog();
 });
 document.getElementById("btn-open")!.addEventListener("click", openFile);
-document.getElementById("btn-save")!.addEventListener("click", saveFile);
+saveBtn.addEventListener("click", saveFile);
 document.getElementById("mode-edit")!.addEventListener("click", () => switchMode("edit"));
 document.getElementById("mode-read")!.addEventListener("click", () => switchMode("read"));
 
@@ -1930,6 +1919,12 @@ copyBtn.addEventListener("click", copyAll);
 
 // 导出菜单
 exportBtn.addEventListener("click", toggleExportMenu);
+exportBtn.parentElement!.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !exportMenu.classList.contains("hidden")) {
+    closeExportMenu();
+    exportBtn.focus();
+  }
+});
 document.getElementById("btn-history")!.addEventListener("click", () => {
   closeExportMenu();
   openHistory();

@@ -52,14 +52,22 @@ body {
 }
 
 .app {
-  display: flex;
-  flex-direction: row;
+  --bar-step: 4px;
+  --bar-gap: 12px;
+  --bar-pad: 16px;
+  --bar-text: 13px;
+  --bar-small: 12px;
+  --bar-radius: 6px;
+  --bar-button: 32px;
+  --bar-tip-shadow: 0 2px 8px color-mix(in srgb, var(--text) 12%, transparent);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   height: 100vh;
 }
 
 /* ---------- 左侧栏：最近打开 ---------- */
 .sidebar {
-  flex: 0 0 248px;
   width: 248px;
   height: 100%;
   display: flex;
@@ -72,40 +80,13 @@ body {
 
 /* 过渡只在初始化之后启用，避免启动时若为收起态会闪一下折叠动画 */
 .app.anim-ready .sidebar {
-  transition: flex-basis 0.18s ease, width 0.18s ease;
+  transition: width 0.18s ease;
 }
 
 /* 收起态：侧边栏宽度归零，内容裁掉 */
 .app.sidebar-collapsed .sidebar {
-  flex-basis: 0;
   width: 0;
-  border-right-color: transparent;
-}
-
-/* 文件操作区：新建 / 打开（非文档操作，归到左侧文件区顶部，与工具栏等高对齐） */
-.sidebar-actions {
-  flex: 0 0 auto;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 12px 0 16px;
-  border-bottom: 1px solid var(--border); /* 与工具栏共用一条底边线 */
-}
-
-.side-action {
-  font-size: 13px;
-  padding: 5px 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--btn-bg);
-  color: var(--text);
-  cursor: pointer;
-  transition: background 0.12s ease;
-}
-
-.side-action:hover {
-  background: var(--btn-hover);
+  border-right-width: 0;
 }
 
 /* 最近打开：小节标签（轻量，不再是等高顶栏） */
@@ -118,7 +99,7 @@ body {
 }
 
 .sidebar-title {
-  font-size: 11px;
+  font-size: var(--bar-small);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -141,7 +122,8 @@ body {
   transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
 }
 
-.sidebar:hover .sidebar-clear {
+.sidebar:hover .sidebar-clear,
+.sidebar-clear:focus-visible {
   opacity: 1;
 }
 
@@ -238,9 +220,8 @@ body {
   color: var(--text-muted);
 }
 
-/* ---------- 主列：工具栏 + 内容 ---------- */
+/* ---------- 主列：内容与状态栏 ---------- */
 .main-col {
-  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -413,112 +394,122 @@ body {
 
 /* ---------- 工具栏 ---------- */
 .toolbar {
-  display: flex;
+  grid-column: 1 / -1;
+  z-index: 100; /* 图标提示和下拉菜单位于编辑器及查找浮层之上 */
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: var(--bar-gap);
   height: 48px;
-  padding: 0 14px 0 18px; /* 左侧留白，让「新建」不贴着列分割线 */
+  padding: 0 var(--bar-pad);
   background: var(--bg-chrome);
   border-bottom: 1px solid var(--border);
   user-select: none;
-  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
-.toolbar-group {
+.toolbar-group, .document-icons, .toolbar-title {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--bar-step);
+}
+
+.document-actions {
+  justify-self: end;
+  gap: var(--bar-gap);
 }
 
 .toolbar-title {
-  flex: 1 1 auto;
-  text-align: center;
-  font-size: 13px;
-  color: var(--text-muted);
+  min-width: 0;
+  font-size: var(--bar-text);
+  font-weight: 500;
+}
+
+/* 只截断文件名，保留完整的保存状态与错误入口。 */
+#filename {
+  min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.dirty-dot {
-  color: var(--accent);
-  margin-left: 4px;
-  font-size: 11px;
-}
-
 .toolbar button {
-  font-size: 13px;
-  padding: 5px 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--btn-bg);
+  border: none;
+  border-radius: var(--bar-radius);
+  background: transparent;
   color: var(--text);
+  padding: 0 var(--bar-gap);
+  font-size: var(--bar-text);
   cursor: pointer;
   transition: background 0.12s ease;
 }
 
-.toolbar button:hover {
+.toolbar-group > button, #btn-export, .document-icons button {
+  height: var(--bar-button);
+}
+
+.toolbar-group button:hover, #btn-export[aria-expanded="true"], .statusbar .lang-btn:hover {
   background: var(--btn-hover);
 }
 
-/* 工具栏图标按钮（侧边栏收起/展开）：紧凑、无边框 */
+.toolbar button:focus-visible, .statusbar button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .toolbar .icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 28px;
+  width: var(--bar-button);
   padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  border-radius: 6px;
-  margin-right: 2px;
 }
 
-.toolbar .icon-btn:hover {
-  background: var(--btn-hover);
-  color: var(--text);
-}
-
-/* 语言切换（中/EN）：ghost 文字按钮，三级 */
-.toolbar .lang-btn {
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 500;
-  padding: 4px 8px;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.toolbar .lang-btn:hover {
-  background: var(--btn-hover);
-  color: var(--text);
-}
-
-/* 保存 = 唯一主操作：干净态收敛为次要，有未保存改动时点亮为实心强调色 */
-.toolbar-save {
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-
-.toolbar-save:not(.is-dirty) {
-  color: var(--text-muted); /* 无可保存时收敛，降低存在感 */
-}
-
-.toolbar-save.is-dirty {
+#sidebar-toggle { margin-right: var(--bar-step); }
+.toolbar .toolbar-save:not(.is-dirty) { color: var(--text-muted); }
+.toolbar .toolbar-save.is-dirty {
   background: var(--btn-primary-bg);
-  border-color: var(--btn-primary-bg);
   color: var(--btn-primary-text);
 }
+.toolbar-save.is-dirty:hover { filter: brightness(1.08); }
 
-.toolbar-save.is-dirty:hover {
-  background: var(--btn-primary-bg);
-  border-color: var(--btn-primary-bg);
-  filter: brightness(1.08);
+/* 图标的说明只在悬停或键盘聚焦时出现，不占用文件名的空间。 */
+.document-icons button { position: relative; }
+.document-icons button::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + var(--bar-gap));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  pointer-events: none;
+  opacity: 0;
+  padding: var(--bar-step) var(--bar-gap);
+  font-size: var(--bar-small);
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--btn-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--bar-radius);
+  box-shadow: var(--bar-tip-shadow);
+}
+.document-icons button:hover::after {
+  opacity: 1;
+  transition: opacity 0.1s ease 0.35s;
+}
+.document-icons button:focus-visible::after, .document-icons button.copied:hover::after {
+  opacity: 1;
+  transition: none;
+}
+
+.statusbar .lang-btn {
+  height: 100%;
+  border: none;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--bar-small);
+  padding: 0 var(--bar-gap);
+  cursor: pointer;
 }
 
 /* 导出菜单（工具栏下拉） */
@@ -540,21 +531,11 @@ body {
   z-index: 100;
 }
 
-.export-item {
+.toolbar .export-item {
   display: block;
   width: 100%;
   text-align: left;
-  border: none;
-  background: transparent;
-  border-radius: 6px;
-  padding: 7px 10px;
-  font-size: 13px;
-  color: var(--text);
-  cursor: pointer;
-}
-
-.export-item:hover {
-  background: var(--btn-hover);
+  padding: calc(2 * var(--bar-step)) var(--bar-gap);
 }
 
 /* 复制全文按钮：成功时图标切成绿色对勾 */
@@ -562,8 +543,8 @@ body {
   display: none;
 }
 
-.copy-btn.copied {
-  color: #22a06b;
+.toolbar .copy-btn.copied {
+  color: var(--ok);
 }
 
 .copy-btn.copied .icon-copy {
@@ -583,19 +564,17 @@ body {
   gap: 2px;
 }
 
-.mode-switch button {
-  border: none;
-  background: transparent;
-  padding: 4px 14px;
+.toolbar .mode-switch button {
+  padding: var(--bar-step) var(--bar-gap);
   border-radius: 5px;
   transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.mode-switch button:hover {
+.toolbar .mode-switch button:hover {
   background: transparent;
 }
 
-.mode-switch button.active {
+.toolbar .mode-switch button.active {
   background: var(--btn-bg);
   color: var(--accent);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
@@ -1020,15 +999,15 @@ body {
 /* ---------- 底部状态栏：字数 / 阅读时间 / 选中字数 ---------- */
 .statusbar {
   flex: 0 0 auto;
-  height: 24px;
+  height: 28px;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 14px;
-  padding: 0 14px;
+  gap: var(--bar-gap);
+  padding: 0 var(--bar-step);
   border-top: 1px solid var(--border);
   background: var(--bg-chrome);
-  font-size: 11.5px;
+  font-size: var(--bar-small);
   color: var(--text-muted);
   user-select: none;
   font-variant-numeric: tabular-nums;
@@ -1224,22 +1203,14 @@ body {
     background: transparent;
   }
 }
-.save-status {
-  margin-left: 6px;
-  padding: 1px 6px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
+.toolbar .save-status {
+  flex: none;
+  padding: var(--bar-step) calc(2 * var(--bar-step));
   color: var(--text-muted);
-  font: inherit;
-  font-size: 11.5px;
-  opacity: 0.85;
+  font-size: var(--bar-small);
   cursor: default;
-  transition: color 0.2s ease, opacity 0.2s ease;
 }
-.save-status.hidden {
-  display: none;
-}
+.save-status.fail::after { content: " · " attr(data-action); }
 .save-status.dirty {
   color: var(--accent);
   opacity: 1;

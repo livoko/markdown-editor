@@ -43,8 +43,8 @@ export function initReadingSize(preview: HTMLElement, notify: (message: string) 
     preview.style.setProperty("--reading-size", sizes[level - 1] + "px");
     down.disabled = level === 1;
     up.disabled = level === sizes.length;
-    down.title = zh ? "缩小字号" : "Decrease font size";
-    up.title = zh ? "放大字号" : "Increase font size";
+    down.title = down.disabled ? (zh ? "已是最小字号" : "Minimum font size") : (zh ? "缩小阅读字号" : "Decrease font size");
+    up.title = up.disabled ? (zh ? "已是最大字号" : "Maximum font size") : (zh ? "放大阅读字号" : "Increase font size");
     toggle.title = label + " · " + names[level - 1] + " (" + level + "/" + sizes.length + ")";
     for (const button of [down, up, toggle]) button.setAttribute("aria-label", button.title);
     heading.textContent = label;

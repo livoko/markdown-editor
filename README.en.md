@@ -22,7 +22,7 @@ A clean desktop Markdown editor for macOS and Windows with separate reading and 
 - **Wide tables** — long descriptions get more room, short IDs stay together, and links wrap. Scroll within wide tables. Plain `<br>` tags in table cells create line breaks in reading mode.
 - **GFM rendering**: headings, lists, task lists, tables, code highlighting, blockquotes, and more
 - **Syntax-highlighted editor** (CodeMirror 6) with undo and find
-- **File sidebar**: New / Open + a recent-files list (remove entries individually, collapse with `⌘\`)
+- **Toolbar** — New, Open and File stay available when you hide recent files (`⌘\`). Hover over or focus the Save and Copy all icons on the right for tips. Switch languages in the bottom-right corner.
 - **Outline in reading mode**: click a heading to jump, auto-highlights while scrolling
 - **File association**: can be set as the default app for `.md` files, double-click to open from Finder
 - **Export to HTML / PDF** (HTML is a self-contained styled file; PDF via system print)
