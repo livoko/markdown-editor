@@ -97,6 +97,38 @@ for (const file of files.filter(f => /\.(ts|tsx|js|mjs|css|rs)$/.test(f))) {
   }
 }
 
+// 对照项目现有主题验证阅读正文、表头和字号控件。旧样式保留，新增样式表使用主题变量。
+function luminance(value) {
+  const [r, g, b] = value.match(/../g).map(pair => {
+    const n = parseInt(pair, 16) / 255;
+    return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+const themes = read("src/styles.css").match(/:root(?:\[data-theme="dark"\])?\s*\{[^}]+\}/g) ?? [];
+if (themes.length !== 2) errors.push("缺少亮色或暗色主题");
+for (const theme of themes) {
+  const colors = Object.fromEntries([...theme.matchAll(/--([\w-]+):\s*#([\da-f]{6})\s*;/gi)].map(m => [m[1], m[2]]));
+  for (const bg of ["bg", "bg-chrome", "btn-bg", "btn-hover"]) {
+    if (!colors.text || !colors[bg]) {
+      errors.push("主题缺色 text / " + bg);
+      continue;
+    }
+    const [low, high] = [luminance(colors.text), luminance(colors[bg])].sort((a, b) => a - b);
+    if ((high + 0.05) / (low + 0.05) < 4.5) errors.push("阅读文字对比度不足 4.5:1，背景 " + bg);
+  }
+}
+for (const file of walk("src").filter(f => f.endsWith(".css") && f !== "src/styles.css")) {
+  const css = read(file).replace(/\/\*[^]*?\*\//g, "");
+  if (/:\s*(?:#[\da-f]{3,8}\b|(?:rgb|hsl)a?\()/i.test(css)) errors.push(file + " 请使用主题色变量");
+  for (const [, value] of css.matchAll(/(?:margin|padding|gap|--[\w-]*(?:gap|step|inset))[-\w]*:\s*([^;}]+)/g)) {
+    for (const [, px] of value.matchAll(/(\d+(?:\.\d+)?)px/g)) {
+      if (Number(px) % 4) errors.push(file + " 间距应为 4 的倍数，当前 " + px + "px");
+    }
+  }
+}
+
 if (existsSync(".git")) {
   const stats = run("Git 差异", "git", ["diff", "--numstat", "HEAD"]);
   const changes = stats.split("\n").reduce((n, s) => {

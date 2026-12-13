@@ -1,0 +1,102 @@
+/* 阅读工具栏与正文共用主题色，屏幕字号不传入打印或 HTML 导出。 */
+:root {
+  --reading-step: 4px;
+  --reading-gap: 8px;
+  --reading-radius: 6px;
+  --reading-control: 28px;
+  --reading-label: 12px;
+  --reading-icon: 14px;
+  --reading-icon-large: 16px;
+  --reading-column: 724px;
+  --reading-table: 1100px;
+  --reading-inset: 24px;
+  --reading-outline: 180px;
+  --reading-line: 1.5;
+  --reading-cell: 5.4em;
+  --reading-short: 3.4em;
+  --reading-detail: 10em;
+  --reading-min-text: 12px;
+}
+
+.toolbar .reading-size {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--reading-radius);
+  background: var(--btn-bg);
+  border: 1px solid var(--border);
+  margin-right: var(--reading-step);
+}
+
+.toolbar .reading-size button {
+  min-width: var(--reading-control);
+  height: var(--reading-control);
+  background: transparent;
+  border: none;
+  border-radius: var(--reading-radius);
+  padding: 0 var(--reading-step);
+  font-size: var(--reading-icon);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.toolbar .reading-size #size-up { font-size: var(--reading-icon-large); }
+.toolbar .reading-size #size-reset {
+  font-size: var(--reading-label);
+  font-variant-numeric: tabular-nums;
+}
+.toolbar .reading-size button:disabled { color: var(--text-muted); cursor: default; }
+.toolbar .reading-size button:enabled:hover { background: var(--btn-hover); }
+.toolbar .reading-size button:focus-visible { outline: 2px solid var(--accent); }
+
+#preview {
+  font-size: var(--reading-size);
+  min-width: 0;
+}
+
+#preview code { font-size: max(var(--reading-min-text), 0.88em); }
+#preview pre code { font-size: max(var(--reading-min-text), 0.86em); }
+
+/* 正文保持原有行长，宽表单独使用两侧的空余宽度。 */
+#preview:has(> .table-scroll) {
+  max-width: var(--reading-table);
+  padding-inline: var(--reading-inset);
+}
+
+#preview:has(> .table-scroll) > :not(.table-scroll) {
+  max-width: var(--reading-column);
+  margin-inline: auto;
+}
+
+#preview .table-scroll {
+  margin: 1em auto;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+#preview .table-scroll table {
+  display: table;
+  width: 100%;
+  margin: 0;
+  line-height: var(--reading-line);
+  font-variant-numeric: tabular-nums;
+}
+
+#preview :is(th, td) {
+  padding: var(--reading-gap);
+  min-width: var(--reading-cell);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+#preview th { text-align: left; }
+#preview .table-id { white-space: nowrap; min-width: auto; }
+#preview .table-short { min-width: var(--reading-short); }
+#preview .table-long { min-width: var(--reading-detail); }
+#preview tbody tr:hover { background: var(--bg-chrome); }
+
+@media (max-width: 1080px) {
+  #read-view:has(.table-scroll) .outline {
+    flex-basis: var(--reading-outline);
+    width: var(--reading-outline);
+  }
+}

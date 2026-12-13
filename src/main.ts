@@ -1,3 +1,4 @@
+import { initReadingSize, formatTables, enableTableBreaks } from "./reading";
 import { EditorView, basicSetup } from "codemirror";
 import { EditorState, Compartment, Prec } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
@@ -351,7 +352,7 @@ const md = new MarkdownIt({
     }
     return '<pre class="hljs"><code>' + escapeHtml(str) + "</code></pre>";
   },
-}).use(taskLists, { label: true });
+}).use(taskLists, { label: true }).use(enableTableBreaks);
 
 // ---------- CodeMirror 编辑器 ----------
 const themeCompartment = new Compartment();
@@ -627,6 +628,7 @@ function updateWindowTitle() {
 }
 
 // ---------- 阅读预览 ----------
+const readingSize = initReadingSize(previewEl);
 function renderPreview() {
   const text = getContent();
   if (!text.trim()) {
@@ -647,7 +649,8 @@ function renderPreview() {
     buildOutline();
     return;
   }
-  previewEl.innerHTML = md.render(text);
+  previewEl.innerHTML = md.render(text, { reading: true });
+  formatTables(previewEl);
   buildOutline();
   loadLocalImages(previewEl);
 }
@@ -713,6 +716,7 @@ function switchMode(next: "edit" | "read") {
   const isRead = next === "read";
   if (isRead) renderPreview();
 
+  readingSize.group.classList.toggle("hidden", !isRead);
   readViewEl.classList.toggle("hidden", !isRead);
   editViewEl.classList.toggle("hidden", isRead);
   if (isRead) findPopup.classList.add("hidden"); // 阅读模式关闭查找弹窗
@@ -1774,6 +1778,7 @@ function applyLang() {
   sidebarTitle.textContent = s.recentTitle;
   recentClearBtn.title = s.clearAll;
   recentClearBtn.setAttribute("aria-label", s.clearAll);
+  readingSize.setLanguage(lang);
   langToggle.textContent = s.langLabel;
   langToggle.title = s.switchTo;
   // 查找/替换弹窗文案
