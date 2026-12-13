@@ -18,7 +18,7 @@ A clean desktop Markdown editor for macOS and Windows with separate reading and 
 ## Features
 
 - **Reading / Editing** dual modes, toggle with `⌘E`; files open in reading mode by default
-- **Reading font size** — use A− / A+ for five sizes (13, 14, 15.5, 17.5 and 20px). Click the level to reset to 3/5. The app remembers this setting locally. Editing and exports keep their own formatting.
+- **Reading font size** — click − or + to change one step, or open Aa to pick a size (13, 14, 15.5, 17.5 or 20px) or reset to 15.5px. The app remembers one local preference across documents and restarts. Editing and exports keep their own formatting.
 - **Wide tables** — long descriptions get more room, short IDs stay together, and links wrap. Scroll within wide tables. Plain `<br>` tags in table cells create line breaks in reading mode.
 - **GFM rendering**: headings, lists, task lists, tables, code highlighting, blockquotes, and more
 - **Syntax-highlighted editor** (CodeMirror 6) with undo and find

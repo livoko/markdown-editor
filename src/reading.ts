@@ -15,30 +15,61 @@ function loadLevel(): number {
   return defaultLevel;
 }
 
-export function initReadingSize(preview: HTMLElement) {
+export function initReadingSize(preview: HTMLElement, notify: (message: string) => void) {
   const group = document.getElementById("reading-size")!;
   const down = document.querySelector<HTMLButtonElement>("#size-down")!;
   const reset = document.querySelector<HTMLButtonElement>("#size-reset")!;
   const up = document.querySelector<HTMLButtonElement>("#size-up")!;
+  const toggle = document.querySelector<HTMLButtonElement>("#size-toggle")!;
+  const picker = document.getElementById("size-picker")!;
+  const heading = document.getElementById("size-label")!;
+  const options = picker.querySelector(".size-options")!;
+  const choices = sizes.map((_, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.level = String(index + 1);
+    button.addEventListener("click", () => selectLevel(index + 1));
+    options.appendChild(button);
+    return button;
+  });
   let level = loadLevel();
   let language: "zh" | "en" = "zh";
 
   function render() {
     const zh = language === "zh";
     const label = zh ? "阅读字号" : "Reading font size";
-    const current = level + "/" + sizes.length;
+    const names = zh ? ["最小", "较小", "默认", "较大", "最大"] : ["Smallest", "Small", "Default", "Large", "Largest"];
     group.setAttribute("aria-label", label);
     preview.style.setProperty("--reading-size", sizes[level - 1] + "px");
-    reset.textContent = current;
     down.disabled = level === 1;
     up.disabled = level === sizes.length;
     down.title = zh ? "缩小字号" : "Decrease font size";
     up.title = zh ? "放大字号" : "Increase font size";
-    reset.title = label + " " + current + (zh ? "，恢复默认字号" : ", reset to default");
-    for (const button of [down, up, reset]) button.setAttribute("aria-label", button.title);
+    toggle.title = label + " · " + names[level - 1] + " (" + level + "/" + sizes.length + ")";
+    for (const button of [down, up, toggle]) button.setAttribute("aria-label", button.title);
+    heading.textContent = label;
+    reset.textContent = zh ? "恢复默认" : "Reset to default";
+    choices.forEach((button, index) => {
+      button.textContent = zh ? "字" : "A";
+      button.title = names[index] + " · " + sizes[index] + "px";
+      button.setAttribute("aria-label", button.title);
+      button.setAttribute("aria-pressed", String(index + 1 === level));
+    });
   }
 
-  function change(next: number) {
+  function setOpen(open: boolean) {
+    picker.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+    if (open) choices[level - 1].focus({ preventScroll: true });
+  }
+
+  function selectLevel(next: number) {
+    change(next);
+    setOpen(false);
+    toggle.focus({ preventScroll: true });
+  }
+
+  function change(next: number, persist = true) {
     if (next === level || next < 1 || next > sizes.length) return;
     // 以视口顶部的段落或表格行为锚，避免长文调字号后丢失阅读位置。
     const rect = preview.getBoundingClientRect();
@@ -53,18 +84,49 @@ export function initReadingSize(preview: HTMLElement) {
       const after = anchor.getBoundingClientRect();
       preview.scrollTop += after.top + fraction * after.height - y;
     }
+    if (!persist) return;
     try {
       localStorage.setItem(storageKey, String(level));
     } catch {
-      // 当前窗口保留选择。
+      notify(language === "zh" ? "字号已调整，但无法保存偏好，重开后可能需要重新选择。" :
+        "Font size changed, but the preference could not be saved.");
     }
   }
 
   down.addEventListener("click", () => change(level - 1));
   up.addEventListener("click", () => change(level + 1));
-  reset.addEventListener("click", () => change(defaultLevel));
+  toggle.addEventListener("click", () => setOpen(picker.hidden));
+  reset.addEventListener("click", () => selectLevel(defaultLevel));
+  group.addEventListener("keydown", event => {
+    if (picker.hidden) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setOpen(false);
+      toggle.focus();
+      return;
+    }
+    const index = choices.indexOf(event.target as HTMLButtonElement);
+    if (index >= 0 && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      event.preventDefault();
+      choices[index + (event.key === "ArrowRight" ? 1 : -1)]?.focus();
+    }
+  });
+  function dismissOutside(event: Event) {
+    if (!picker.hidden && !group.contains(event.target as Node)) setOpen(false);
+  }
+  document.addEventListener("pointerdown", dismissOutside);
+  document.addEventListener("focusin", dismissOutside);
+  window.addEventListener("storage", event => {
+    if (event.key === storageKey || event.key === null) change(loadLevel(), false);
+  });
   render();
-  return { group, setLanguage(lang: "zh" | "en") { language = lang; render(); } };
+  return {
+    setVisible(visible: boolean) {
+      setOpen(false);
+      group.classList.toggle("hidden", !visible);
+    },
+    setLanguage(lang: "zh" | "en") { language = lang; render(); },
+  };
 }
 
 // 标记表格单元格的行内 token 列表。只有阅读预览识别无属性的 br，

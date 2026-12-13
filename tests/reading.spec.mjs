@@ -52,7 +52,8 @@ test("五档字号保留原始默认值、限制上下界并支持恢复", async
     await expect(preview).toHaveCSS("font-size", size + "px");
   }
   await expect(up).toBeDisabled();
-  await expect(page.locator("#size-reset")).toHaveText("5/5");
+  await expect(page.locator("#size-toggle")).toHaveAccessibleName(/5\/5/);
+  await expect(page.locator("#size-picker")).toBeHidden();
   await expect(page.locator("#preview h1")).toHaveCSS("font-size", "38px");
   await expect(page.locator("#preview td").first()).toHaveCSS("font-size", "20px");
   await page.click("#mode-edit");
@@ -63,9 +64,13 @@ test("五档字号保留原始默认值、限制上下界并支持恢复", async
   await page.reload();
   await expect(preview).toBeVisible();
   await expect(preview).toHaveCSS("font-size", "20px");
+  await page.click("#size-toggle");
   await page.click("#size-reset");
   await expect(preview).toHaveCSS("font-size", "15.5px");
-  await expect(page.locator("#size-reset")).toHaveText("3/5");
+  await expect(page.locator("#size-toggle")).toHaveAccessibleName(/3\/5/);
+  await page.reload();
+  await expect(preview).toBeVisible();
+  await expect(preview).toHaveCSS("font-size", "15.5px");
 });
 
 test("异常偏好回退，空文档、英文和暗色小窗口同样可用", async ({ page, openDocument }) => {
@@ -79,7 +84,13 @@ test("异常偏好回退，空文档、英文和暗色小窗口同样可用", as
   await expect(up).toBeInViewport();
   await up.focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator("#size-reset")).toHaveText("4/5");
+  await expect(page.locator("#size-toggle")).toHaveAccessibleName(/Reading font size.*4\/5/);
+  await page.click("#size-toggle");
+  await expect(page.locator("#size-picker")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("#size-reset")).toHaveText("Reset to default");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#size-picker")).toBeHidden();
+  await expect(page.locator("#size-toggle")).toBeFocused();
   await expect(page.locator("#preview .read-empty")).toBeVisible();
   expect(await page.locator(".toolbar").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
@@ -139,4 +150,76 @@ test("长文放大后仍能看到当前段落", async ({ page, openDocument }) =
   await page.click("#size-up");
   await page.click("#size-up");
   await expect(paragraph).toBeInViewport();
+});
+
+test("Aa 可直选五档，和两边的加减按钮共用同一个偏好", async ({ page, openDocument }) => {
+  await openDocument(sample);
+  const toggle = page.locator("#size-toggle");
+  const picker = page.locator("#size-picker");
+  const options = picker.locator("[data-level]");
+  await expect(toggle).toHaveText("Aa");
+  await expect(page.locator("#size-down")).toHaveText("−");
+  await expect(page.locator("#size-up")).toHaveText("+");
+  for (const [index, size] of [13, 14, 15.5, 17.5, 20].entries()) {
+    await toggle.click();
+    await expect(options).toHaveCount(5);
+    await expect(picker.locator('[aria-pressed="true"]')).toHaveCount(1);
+    await options.nth(index).click();
+    await expect(picker).toBeHidden();
+    await expect(page.locator("#preview")).toHaveCSS("font-size", size + "px");
+    expect(await page.evaluate(() => localStorage.getItem("readingSizeLevel"))).toBe(String(index + 1));
+  }
+  await page.click("#size-down");
+  await expect(picker).toBeHidden();
+  await toggle.click();
+  await expect(options.nth(3)).toHaveAttribute("aria-pressed", "true");
+  await page.click("#preview h1");
+  await expect(picker).toBeHidden();
+  await toggle.click();
+  await page.keyboard.press("ControlOrMeta+e");
+  await expect(page.locator("#reading-size")).toBeHidden();
+  await page.click("#mode-read");
+  await expect(picker).toBeHidden();
+  await expect(page.locator("#preview")).toHaveCSS("font-size", "17.5px");
+});
+
+test("阅读偏好兼容旧档位，切换文件、换语言、重开继续生效", async ({ page, openDocument }) => {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("readingSizeLevel")) localStorage.setItem("readingSizeLevel", "1");
+  });
+  await openDocument(sample);
+  await expect(page.locator("#preview")).toHaveCSS("font-size", "13px");
+  await page.click("#size-toggle");
+  await page.click('[data-level="4"]');
+  await page.click("#lang-toggle");
+  await page.evaluate(() => {
+    window.desktop.files["/demo/second.md"] = "# Second";
+    const api = window.__TAURI_INTERNALS__;
+    const original = api.invoke;
+    api.invoke = async (cmd, args) => cmd === "plugin:dialog|open" ? "/demo/second.md" : original(cmd, args);
+  });
+  await page.click("#btn-open");
+  await expect(page.locator("#preview h1")).toHaveText("Second");
+  await expect(page.locator("#preview")).toHaveCSS("font-size", "17.5px");
+  await page.reload();
+  await expect(page.locator("#preview h1")).toHaveText("项目周报");
+  await expect(page.locator("#preview")).toHaveCSS("font-size", "17.5px");
+});
+
+test("选择器支持方向键和回车，偏好写入失败时仍能阅读并显示提醒", async ({ page, openDocument }) => {
+  await page.addInitScript(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "readingSizeLevel") throw new Error("Storage unavailable");
+      return write.call(this, key, value);
+    };
+  });
+  await openDocument(sample);
+  await page.click("#size-toggle");
+  await expect(page.locator('[data-level="3"]')).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#preview")).toHaveCSS("font-size", "17.5px");
+  await expect(page.locator(".toast")).toContainText("无法保存偏好");
+  await expect(page.locator("#size-picker")).toBeHidden();
 });

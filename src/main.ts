@@ -628,7 +628,7 @@ function updateWindowTitle() {
 }
 
 // ---------- 阅读预览 ----------
-const readingSize = initReadingSize(previewEl);
+const readingSize = initReadingSize(previewEl, showToast);
 function renderPreview() {
   const text = getContent();
   if (!text.trim()) {
@@ -716,7 +716,7 @@ function switchMode(next: "edit" | "read") {
   const isRead = next === "read";
   if (isRead) renderPreview();
 
-  readingSize.group.classList.toggle("hidden", !isRead);
+  readingSize.setVisible(isRead);
   readViewEl.classList.toggle("hidden", !isRead);
   editViewEl.classList.toggle("hidden", isRead);
   if (isRead) findPopup.classList.add("hidden"); // 阅读模式关闭查找弹窗

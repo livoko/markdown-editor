@@ -64,9 +64,16 @@
 
           <div class="toolbar-group">
             <div id="reading-size" class="reading-size hidden" role="group" aria-label="阅读字号">
-              <button type="button" id="size-down" aria-label="缩小字号">A−</button>
-              <button type="button" id="size-reset" aria-label="恢复默认字号" aria-live="polite">3/5</button>
-              <button type="button" id="size-up" aria-label="放大字号">A+</button>
+              <button type="button" id="size-down" aria-label="缩小字号">−</button>
+              <button type="button" id="size-toggle" aria-expanded="false" aria-controls="size-picker">Aa</button>
+              <button type="button" id="size-up" aria-label="放大字号">+</button>
+              <div id="size-picker" role="group" aria-labelledby="size-label" hidden>
+                <div class="size-header">
+                  <span id="size-label">阅读字号</span>
+                  <button type="button" id="size-reset">恢复默认</button>
+                </div>
+                <div class="size-options"></div>
+              </div>
             </div>
             <button id="lang-toggle" class="lang-btn" title="Switch to English">EN</button>
             <div class="mode-switch" role="tablist">
