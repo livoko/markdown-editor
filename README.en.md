@@ -25,15 +25,21 @@ A clean desktop Markdown editor for macOS and Windows with separate reading and 
 - **File association**: can be set as the default app for `.md` files, double-click to open from Finder
 - **Export to HTML / PDF** (HTML is a self-contained styled file; PDF via system print)
 - Follows the **system light/dark theme**
-- Unsaved-changes prompt; the Save button lights up when there are unsaved changes
+- Automatic naming and saving for new documents, manual saving for existing files, Save As and version history
+- Paste images into a sibling `assets/` folder, switch files quickly, find and replace, and switch between English and Chinese
 
 ## Shortcuts
+
+On Windows use Ctrl for ⌘ and Shift for ⇧.
 
 | Shortcut | Action |
 | --- | --- |
 | `⌘N` | New |
 | `⌘O` | Open |
 | `⌘S` | Save |
+| `⌘⇧S` | Save As |
+| `⌘P` | Quick switch |
+| `⌘F` | Find in edit mode |
 | `⌘E` | Toggle reading / editing |
 | `⌘\` | Collapse / expand sidebar |
 
@@ -49,7 +55,10 @@ A clean desktop Markdown editor for macOS and Windows with separate reading and 
 Prerequisites: [Node.js](https://nodejs.org/) and [Rust](https://www.rust-lang.org/tools/install).
 
 ```bash
-npm install        # install dependencies
+npm ci             # install locked dependencies
+npx playwright install chromium webkit
+npm run check      # fast checks
+npm run check:full # also build and run Rust and browser tests
 npm run tauri dev  # local development (compiles Rust + starts frontend)
 npm run tauri build -- --bundles app  # build the .app
 ```

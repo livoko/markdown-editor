@@ -2,7 +2,11 @@
 
 # Markdown 编辑器
 
-一个简洁的桌面 Markdown 编辑器（macOS / Windows），支持阅读与编辑两种模式。基于 [Tauri 2](https://tauri.app/) + TypeScript 构建，体积小、启动快。
+供 macOS 和 Windows 用户在桌面上阅读、编辑和管理本地 Markdown 文档。基于 [Tauri 2](https://tauri.app/) + TypeScript 构建。
+
+- **范围**　读写本地文件、管理图片和版本、导出 HTML 或 PDF。当前没有账户、云同步和多人协作功能。
+- **验收**　打开文件能阅读，编辑保存后重开内容一致，写入失败能保留修改，取消关闭能继续编辑。具体见下方桌面验收。
+- **启动与检查**　装好开发依赖后用 `npm run tauri dev` 启动，`npm run check` 快检，`npm run check:full` 完整检查。
 
 **[⬇️ 下载 macOS 版（Apple Silicon）](https://github.com/livoko/markdown-editor/releases/latest/download/Markdown-Editor-macos-arm64.zip)** · **[⬇️ 下载 Windows 版（64 位）](https://github.com/livoko/markdown-editor/releases/latest/download/Markdown-Editor-windows-x64-setup.exe)**
 
@@ -25,15 +29,21 @@
 - **文件关联**：可设为 `.md` 默认打开程序，Finder 双击直接打开
 - **导出 HTML / PDF**（HTML 为自带样式的独立文件；PDF 走系统打印）
 - 跟随系统的**明暗主题**
-- 未保存提醒；保存按钮随未保存状态点亮
+- 新建文档自动保存和命名，打开已有文档手动保存，支持另存为、未保存提醒与历史版本恢复
+- 粘贴图片到文档旁的 `assets/`，支持快速切换文档、查找替换、中英文界面和字数统计
 
 ## 快捷键
+
+下表使用 macOS 按键。Windows 将 ⌘ 换为 Ctrl、⇧ 换为 Shift。
 
 | 快捷键 | 功能 |
 | --- | --- |
 | `⌘N` | 新建 |
 | `⌘O` | 打开 |
 | `⌘S` | 保存 |
+| `⌘⇧S` | 另存为 |
+| `⌘P` | 快速切换文档 |
+| `⌘F` | 编辑模式查找 |
 | `⌘E` | 阅读 / 编辑 切换 |
 | `⌘\` | 收起 / 展开侧边栏 |
 
@@ -46,15 +56,45 @@
 
 ## 开发
 
-前置：[Node.js](https://nodejs.org/) 与 [Rust](https://www.rust-lang.org/tools/install)。
+建议使用 Node.js 22.20+ 或 24.12+、稳定版 Rust 及对应平台的 Tauri 2 构建环境。浏览器测试需要 WebKit 和 Chromium。在 macOS 上已安装 Google Chrome 时，优先用它运行 Chromium 测试。
 
 ```bash
-npm install        # 安装依赖
+npm ci             # 按锁文件安装依赖
+npx playwright install chromium webkit  # 首次准备测试浏览器
+npm run check      # 文档、代码规模、重复定义、TypeScript
+npm test           # 两种浏览器，使用本机 14320 端口
+npm run test:rust  # Rust 单元测试
+npm run check:full # 快检、Vite 构建、Rust、浏览器
 npm run tauri dev  # 本地开发（编译 Rust + 起前端）
 npm run tauri build -- --bundles app  # 打包 .app
 ```
 
 macOS 打包产物在 `src-tauri/target/release/bundle/macos/`；Windows 安装包由 GitHub Actions 自动打包（`.github/workflows/windows.yml`）。
+
+推送分支会触发 Windows 构建。推送 `v*` 标签还会上传安装包，可能覆盖同名附件。发布前核对 package.json、Cargo.toml、tauri.conf.json 和锁文件的版本，并分别验证两端安装包。构建通过不能证明已经发布。
+
+## 数据流与维护约定
+
+- [前端](src/main.ts) 用 CodeMirror 保存当前编辑状态。阅读模式从当前文本重新渲染，大纲由标题生成。禁用 Markdown 原始 HTML，避免文档直接注入页面。切换文件重建编辑状态，防止撤销回到上一份文档。
+- [原生层](src-tauri/src/lib.rs) 通过 Tauri 命令处理文件读写。新建优先使用当前或最近目录，缺少有效目录时使用系统文稿目录。新文件停输约 600ms 后尝试保存，按标题或首行改名，重名追加后缀。另存到其他路径后转手动保存。
+- `guardUnsaved` 负责切换和关闭时的保存确认。创建文件失败时，无路径内容尝试暂存草稿。草稿不能替代普通文件的手动保存。移动文件后，macOS 可用书签和 Spotlight 辅助找回，其他平台需要手动定位。
+- 应用配置目录存放 `recent.json`（最多 10 个路径）、`bookmarks.json`、`draft.json` 和 `history/`。这些文件可能含原文和私人路径。不要把应用配置复制进仓库。
+- Markdown 快照按路径分组，自动保存通常间隔至少 5 分钟，每个文件最多保留 50 份。手动保存绕过时间限制，空白和重复内容仍会跳过。快照失败不影响主文件写入结果，重要资料需另行备份。
+- 图片文件放在文档同级的 `assets/`，移动文档时一并检查相对路径。语言和侧栏偏好存于 WebView 本地存储。
+
+## 验证与桌面验收
+
+[检查脚本](scripts/check.mjs) 限制每份 README 为 10 KiB，文档单行 500 字符，新代码文件 400 行。三个已有大文件单独设限。检查同文件顶层重名函数和未提交改动量。交接快照仅本机保留，格式见 [AGENTS.md](AGENTS.md)。
+
+[浏览器测试](tests/files.spec.mjs) 操作真实页面，在 [Tauri 边界](tests/desktop.mjs) 模拟对话框和内存文件。Rust 测试用临时目录验证重名、快照、图片与目录扫描。发布或修改原生交互时，在 macOS 和 Windows 用隔离账户及临时样本补测以下流程。
+
+| 场景 | 应看到的结果 |
+| --- | --- |
+| 双击打开，修改后取消关窗，再保存重开 | 首次进入阅读模式，取消保留输入，重开内容一致 |
+| 新建同名文件、修改标题、另存为 | 原文件不被替换，路径与最近列表一致，另存到新路径后手动保存 |
+| 模拟不可写目录，取消离开后重试 | 显示失败，未保存内容保留，成功后状态恢复 |
+| 恢复历史版本，撤销，粘贴同名图片 | 能退回恢复前内容，两张图片都能找到，原图不变 |
+| 中英文、明暗主题、HTML 与 PDF | 按键提示符合平台，导出内容和打印预览可读 |
 
 ## 许可
 

@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# 本机接力快照和浏览器测试产物
+/HANDOFF.md
+/test-results/
+/playwright-report/

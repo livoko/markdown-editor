@@ -1,0 +1,61 @@
+import { test as base, expect } from "@playwright/test";
+
+// 只模拟 Tauri 边界，页面使用真实的 CodeMirror、markdown-it 和事件处理程序。
+export const test = base.extend({
+  openDocument: async ({ page }, use) => {
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await use(async (content = "# 初稿", options = {}) => {
+      await page.addInitScript(({ content, options }) => {
+        const callbacks = [];
+        const handlers = {};
+        const path = "/demo/notes.md";
+        const state = window.desktop = {
+          calls: [], files: { [path]: content }, recent: [], answers: [], failWrite: false,
+          close: () => handlers["tauri://close-requested"]({ event: "tauri://close-requested" }),
+        };
+        window.__TAURI_INTERNALS__ = {
+          metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
+          transformCallback: callback => callbacks.push(callback) - 1,
+          async invoke(cmd, args = {}) {
+            state.calls.push({ cmd, args });
+            switch (cmd) {
+              case "plugin:event|listen": handlers[args.event] = callbacks[args.handler]; return args.handler;
+              case "plugin:window|set_title":
+              case "plugin:window|destroy":
+              case "move_history":
+              case "clear_draft":
+              case "snapshot_now": return;
+              case "plugin:dialog|message": return state.answers.shift() ?? "Cancel";
+              case "load_recent": return [];
+              case "save_recent": state.recent = args.list; return;
+              case "resolve_recent": return args.list.map(path => ({ path, exists: path in state.files }));
+              case "load_draft": return null;
+              case "take_pending_file": return options.blank ? null : path;
+              case "read_file": return state.files[args.path];
+              case "create_new_file": state.files["/demo/new.md"] = ""; return "/demo/new.md";
+              case "rename_file": {
+                const to = "/demo/" + args.stem + ".md";
+                state.files[to] = state.files[args.from];
+                delete state.files[args.from];
+                return to;
+              }
+              case "write_file":
+                if (state.failWrite) throw new Error("Permission denied");
+                state.files[args.path] = args.contents;
+                return;
+              case "list_history": return [{ ts: 1700000000000, size: 2, preview: "旧稿" }];
+              case "read_history": return "旧稿";
+              case "save_image": return "assets/demo image.png";
+              default: throw new Error("未模拟的 Tauri 命令 " + cmd);
+            }
+          },
+        };
+      }, { content, options });
+      await page.goto("/");
+      await expect(page.locator(options.blank ? ".cm-content" : "#preview")).toBeVisible();
+    });
+    expect(errors).toEqual([]);
+  },
+});
+export { expect };
