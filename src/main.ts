@@ -1,5 +1,7 @@
 import { showHistoryDialog, type SnapshotInfo } from "./history";
 import { copyDocument } from "./clipboard";
+import { chapters, initOutline, markChapter } from "./outline";
+import "./workspace.css";
 import { initReadingSize, formatTables, enableTableBreaks } from "./reading";
 import { EditorView, basicSetup } from "codemirror";
 import { EditorState, Compartment, Prec } from "@codemirror/state";
@@ -51,11 +53,13 @@ const missing = new Set<string>(); // 最近列表里已找不到的路径（变
 type Lang = "zh" | "en";
 const I18N = {
   zh: {
-    new: "新建",
-    open: "打开",
+    new: "新建文档",
+    open: "打开文件",
     save: "保存",
     recentTitle: "最近打开",
-    clearAll: "清空最近打开记录",
+    manage: "管理", done: "完成", clearAll: "清空最近打开记录", clearAction: "清空记录",
+    clearPrompt: "将从列表移除全部 {n} 条记录。不会删除本地文件，当前文档仍然打开。",
+    clearError: "未能确认清空操作，记录已保留。请重试。",
     clearTip: "仅清除最近打开记录，不会删除文件",
     collapse: "收起最近文件",
     expand: "展开最近文件",
@@ -65,8 +69,8 @@ const I18N = {
     readMode: "阅读模式",
     outline: "大纲",
     untitled: "未命名",
-    emptyRecent: "暂无最近打开的文档",
-    removeRecent: "从最近列表移除",
+    emptyRecent: "暂无记录。点左上角的文件夹打开文档。",
+    removeRecent: "从列表移除，保留文件",
     appName: "Markdown 编辑器",
     unsavedTitle: "未保存的修改",
     unsavedPrompt: "“{name}”有未保存的修改，要先保存吗？",
@@ -109,8 +113,7 @@ const I18N = {
     optWord: "全字匹配",
     optRegex: "正则表达式",
     noResults: "无结果",
-    exportLabel: "文件",
-    fileMenuTip: "文件：另存为、历史版本、导出 HTML / PDF",
+    exportLabel: "更多文件操作",
     exportHtml: "导出 HTML",
     exportPdf: "导出 PDF",
     copyAll: "复制全文",
@@ -178,17 +181,19 @@ const I18N = {
     errDiskFull: "磁盘空间不足。",
     errReadOnly: "这个位置是只读的，不能写入。",
     errUnknown: "出了点问题。",
-    hintSave: "可以用「文件 ▾ → 另存为」存到别的文件夹。",
+    hintSave: "可以用「更多 → 另存为」存到别的文件夹。",
     hintOpen: "确认文件还在原处，并且是 Markdown 或纯文本文件。",
     hintCreate: "可以先打开一个文件，新文件会建在它所在的文件夹。",
     errDetail: "详细信息：",
   },
   en: {
-    new: "New",
-    open: "Open",
+    new: "New document",
+    open: "Open file",
     save: "Save",
     recentTitle: "Recent",
-    clearAll: "Clear recent files",
+    manage: "Manage", done: "Done", clearAll: "Clear recent list", clearAction: "Clear list",
+    clearPrompt: "Remove all {n} entries from the list? Local files will not be deleted. The current document will stay open.",
+    clearError: "Could not confirm. Your recent list is unchanged. Please try again.",
     clearTip: "Clear the recent list without deleting any files",
     collapse: "Hide recent files",
     expand: "Show recent files",
@@ -198,8 +203,8 @@ const I18N = {
     readMode: "Reading mode",
     outline: "Outline",
     untitled: "Untitled",
-    emptyRecent: "No recent documents",
-    removeRecent: "Remove from recent",
+    emptyRecent: "No recent files. Use the folder button to open a document.",
+    removeRecent: "Remove from list, keep file",
     appName: "Markdown Editor",
     unsavedTitle: "Unsaved changes",
     unsavedPrompt: "Do you want to save the changes to “{name}”?",
@@ -242,8 +247,7 @@ const I18N = {
     optWord: "Whole word",
     optRegex: "Regular expression",
     noResults: "No results",
-    exportLabel: "File",
-    fileMenuTip: "File: Save As, Version History, Export HTML / PDF",
+    exportLabel: "More file actions",
     exportHtml: "Export HTML",
     exportPdf: "Export PDF",
     copyAll: "Copy all",
@@ -305,7 +309,7 @@ const I18N = {
     errDiskFull: "The disk is full.",
     errReadOnly: "This location is read-only.",
     errUnknown: "Something went wrong.",
-    hintSave: "Try File ▾ → Save As to save it to another folder.",
+    hintSave: "Try More → Save As to save it to another folder.",
     hintOpen: "Check that the file still exists and is a Markdown or plain-text file.",
     hintCreate: "Open a file first; new files are created in its folder.",
     errDetail: "Details: ",
@@ -647,6 +651,7 @@ function updateWindowTitle() {
 }
 
 // ---------- 阅读预览 ----------
+const buildOutline = initOutline(previewEl, outlineEl);
 const readingSize = initReadingSize(previewEl, showToast);
 function renderPreview() {
   const text = getContent();
@@ -665,68 +670,13 @@ function renderPreview() {
     btn.addEventListener("click", () => switchMode("edit"));
     box.append(p, btn);
     previewEl.appendChild(box);
-    buildOutline();
+    buildOutline(t().outline);
     return;
   }
   previewEl.innerHTML = md.render(text, { reading: true });
   formatTables(previewEl);
-  buildOutline();
+  buildOutline(t().outline);
   loadLocalImages(previewEl);
-}
-
-// 手动平滑滚动（WKWebView 对 scrollIntoView smooth 支持不稳，自己实现更可靠）
-function smoothScrollTo(container: HTMLElement, target: number, duration = 300) {
-  const start = container.scrollTop;
-  const dist = target - start;
-  if (Math.abs(dist) < 2) {
-    container.scrollTop = target;
-    return;
-  }
-  const t0 = performance.now();
-  function step(now: number) {
-    const p = Math.min(1, (now - t0) / duration);
-    const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2; // easeInOutQuad
-    container.scrollTop = start + dist * ease;
-    if (p < 1) requestAnimationFrame(step);
-  }
-  requestAnimationFrame(step);
-}
-
-// 根据渲染后的标题生成左侧大纲
-function buildOutline() {
-  const headings = previewEl.querySelectorAll<HTMLElement>("h1, h2, h3, h4");
-  outlineEl.innerHTML = "";
-
-  if (headings.length === 0) {
-    outlineEl.classList.add("empty");
-    return;
-  }
-  outlineEl.classList.remove("empty");
-
-  const title = document.createElement("div");
-  title.className = "outline-title";
-  title.textContent = t().outline;
-  outlineEl.appendChild(title);
-
-  headings.forEach((h, i) => {
-    h.id = `heading-${i}`;
-    const link = document.createElement("a");
-    link.textContent = h.textContent || "";
-    link.className = `lvl-${h.tagName[1]}`;
-    link.dataset.target = h.id;
-    link.addEventListener("click", () => {
-      const target =
-        previewEl.scrollTop +
-        (h.getBoundingClientRect().top - previewEl.getBoundingClientRect().top) -
-        16; // 顶部留一点呼吸空间
-      smoothScrollTo(previewEl, Math.max(0, target));
-      outlineEl
-        .querySelectorAll("a.active")
-        .forEach((a) => a.classList.remove("active"));
-      link.classList.add("active");
-    });
-    outlineEl.appendChild(link);
-  });
 }
 
 // ---------- 模式切换 ----------
@@ -752,7 +702,7 @@ function switchMode(next: "edit" | "read") {
     button.setAttribute("aria-pressed", String(active));
   }
 
-  if (!isRead) editor.focus();
+  if (!isRead) { editor.focus(); scheduleDocMeta(0); }
 }
 
 function toggleMode() {
@@ -1450,9 +1400,27 @@ function parentDir(path: string): string {
   return dir.replace(/^\//, "");
 }
 
+const recentManage = document.getElementById("recent-manage")!;
+let managing = false;
+function setManaging(next: boolean) {
+  managing = next && recent.length > 0;
+  recentManage.textContent = managing ? t().done : t().manage;
+  recentManage.setAttribute("aria-pressed", String(managing));
+  recentManage.classList.toggle("hidden", recent.length === 0);
+  recentListEl.classList.toggle("managing", managing);
+  recentClearBtn.classList.toggle("hidden", !managing);
+}
+recentManage.addEventListener("click", () => setManaging(!managing));
+document.getElementById("recent-sidebar")!.addEventListener("keydown", event => {
+  if (managing && event.key === "Escape") {
+    setManaging(false);
+    recentManage.focus();
+  }
+});
+
 function renderRecent() {
   recentListEl.innerHTML = "";
-  recentClearBtn.classList.toggle("hidden", recent.length === 0);
+  setManaging(managing);
 
   // 当前是没存过的新文档：在列表顶部放一个高亮的未命名条目，标明正在编辑什么
   if (!currentFilePath) {
@@ -1498,6 +1466,7 @@ function renderRecent() {
     remove.className = "recent-remove";
     remove.textContent = "×";
     remove.title = t().removeRecent;
+    remove.setAttribute("aria-label", `${t().removeRecent} · ${baseName(path)}`);
     remove.addEventListener("click", (e) => {
       e.stopPropagation(); // 不要触发打开
       const at = recent.indexOf(path);
@@ -1517,7 +1486,8 @@ function renderRecent() {
       });
     });
 
-    item.append(name, dir, remove);
+    const icon = document.querySelector(".toolbar-title svg")!.cloneNode(true);
+    item.append(icon, name, dir, remove);
     item.addEventListener("click", () => openRecent(path));
     recentListEl.appendChild(item);
   });
@@ -1551,11 +1521,12 @@ async function openRecent(path: string) {
 
 // ---------- 侧边栏收起/展开 ----------
 function setSidebarCollapsed(collapsed: boolean) {
+  if (collapsed) setManaging(false);
   appEl.classList.toggle("sidebar-collapsed", collapsed);
   document.getElementById("recent-sidebar")!.inert = collapsed;
   sidebarToggle.setAttribute("aria-expanded", String(!collapsed));
   const label = collapsed ? t().expand : t().collapse;
-  sidebarToggle.title = keyLabel(`${label} (⌘\\)`);
+  sidebarToggle.dataset.tip = keyLabel(`${label} (⌘\\)`);
   sidebarToggle.setAttribute("aria-label", label);
   try {
     localStorage.setItem("sidebarCollapsed", collapsed ? "1" : "0");
@@ -1770,13 +1741,17 @@ function applyLang() {
     el.textContent = text;
     if (title) el.title = title;
   };
-  setText("btn-new", s.new, keyLabel(`${s.new} (⌘N)`));
-  setText("btn-open", s.open, keyLabel(`${s.open} (⌘O)`));
+  for (const [id, label, key] of [["btn-new", s.new, "N"], ["btn-open", s.open, "O"]]) {
+    const button = document.getElementById(id)!;
+    button.setAttribute("aria-label", label);
+    button.dataset.tip = keyLabel(`${label} (⌘${key})`);
+  }
   saveBtn.setAttribute("aria-label", s.save);
   saveBtn.dataset.tip = keyLabel(`${s.save} (⌘S)`);
   setText("mode-edit", s.edit, keyLabel(`${s.editMode} (⌘E)`));
   setText("mode-read", s.read, keyLabel(`${s.readMode} (⌘E)`));
   sidebarTitle.textContent = s.recentTitle;
+  recentClearBtn.textContent = s.clearAll + "…";
   recentClearBtn.title = s.clearTip;
   recentClearBtn.setAttribute("aria-label", s.clearAll);
   readingSize.setLanguage(lang);
@@ -1794,8 +1769,8 @@ function applyLang() {
   optWordBtn.title = s.optWord;
   optRegexBtn.title = s.optRegex;
   // 文件菜单（另存为、历史版本、导出）
-  exportBtn.textContent = `${s.exportLabel} ▾`;
-  exportBtn.title = s.fileMenuTip;
+  exportBtn.setAttribute("aria-label", s.exportLabel);
+  exportBtn.dataset.tip = s.exportLabel;
   document.getElementById("save-as")!.textContent = s.saveAs;
   document.getElementById("btn-history")!.textContent = s.history;
   updateStats();
@@ -1810,6 +1785,7 @@ function applyLang() {
   updateWindowTitle();
   renderRecent();
   if (mode === "read") renderPreview();
+  else if (editOutlineEl.firstElementChild) editOutlineEl.firstElementChild.textContent = s.outline;
 }
 
 function setLang(next: Lang) {
@@ -1857,10 +1833,25 @@ document.getElementById("mode-edit")!.addEventListener("click", () => switchMode
 document.getElementById("mode-read")!.addEventListener("click", () => switchMode("read"));
 
 // 清空全部最近记录
-recentClearBtn.addEventListener("click", () => {
+recentClearBtn.addEventListener("click", async () => {
   const before = recent.slice();
-  if (!before.length) return;
-  recent = [];
+  if (!managing || !before.length || recentClearBtn.hasAttribute("disabled")) return;
+  const s = t();
+  recentClearBtn.setAttribute("disabled", "");
+  try {
+    const answer = await message(s.clearPrompt.replace("{n}", String(before.length)), {
+      title: s.clearAll, buttons: { ok: s.clearAction, cancel: s.btnCancel },
+    });
+    if (answer !== s.clearAction && answer !== "Ok") return;
+  } catch {
+    showToast(s.clearError);
+    return;
+  } finally {
+    recentClearBtn.removeAttribute("disabled");
+  }
+  // 确认期间新打开的文件不在本次清空范围。
+  recent = recent.filter(path => !before.includes(path));
+  setManaging(false);
   persistRecent();
   renderRecent();
   showToast(t().clearedRecent.replace("{n}", String(before.length)), {
@@ -2038,24 +2029,6 @@ previewEl.addEventListener("click", (e) => {
   }
 });
 
-// 正文滚动时，高亮大纲中当前所在的标题
-previewEl.addEventListener("scroll", () => {
-  const headings = previewEl.querySelectorAll<HTMLElement>("h1, h2, h3, h4");
-  if (!headings.length) return;
-  const containerTop = previewEl.getBoundingClientRect().top;
-  let current: HTMLElement | null = null;
-  headings.forEach((h) => {
-    if (h.getBoundingClientRect().top - containerTop <= 12) current = h;
-  });
-  outlineEl.querySelectorAll("a.active").forEach((a) => a.classList.remove("active"));
-  if (current) {
-    const link = outlineEl.querySelector<HTMLElement>(
-      `a[data-target="${(current as HTMLElement).id}"]`
-    );
-    link?.classList.add("active");
-  }
-});
-
 // 初始化
 try {
   setSidebarCollapsed(localStorage.getItem("sidebarCollapsed") === "1");
@@ -2120,7 +2093,9 @@ function scanHeadings(): EditHeading[] {
 }
 
 function buildEditOutline() {
-  editHeadings = scanHeadings();
+  const scanned = scanHeadings();
+  const firstLine = scanned[0]?.line;
+  editHeadings = chapters(scanned, !!firstLine && !editor.state.doc.sliceString(0, editor.state.doc.line(firstLine).from).trim());
   editOutlineEl.innerHTML = "";
   if (editHeadings.length === 0) {
     editOutlineEl.classList.add("empty");
@@ -2133,10 +2108,12 @@ function buildEditOutline() {
   editOutlineEl.appendChild(title);
   editHeadings.forEach((h) => {
     const a = document.createElement("a");
-    a.textContent = h.text;
+    a.textContent = a.title = h.text;
+    a.href = "#line-" + h.line;
     a.className = `lvl-${h.level}`;
     a.dataset.line = String(h.line);
-    a.addEventListener("click", () => {
+    a.addEventListener("click", event => {
+      event.preventDefault();
       const ln = Math.min(h.line, editor.state.doc.lines);
       const from = editor.state.doc.line(ln).from;
       editor.dispatch({
@@ -2144,7 +2121,7 @@ function buildEditOutline() {
         effects: EditorView.scrollIntoView(from, { y: "start", yMargin: 16 }),
       });
       editor.focus();
-      markEditOutlineActive();
+      markChapter(editOutlineEl, a);
     });
     editOutlineEl.appendChild(a);
   });
@@ -2154,18 +2131,17 @@ function buildEditOutline() {
 // 高亮编辑区当前可见位置所在的标题
 function markEditOutlineActive() {
   if (!editHeadings.length) return;
-  const top = editor.lineBlockAtHeight(editor.scrollDOM.scrollTop + 8).from;
+  const top = editor.lineBlockAtHeight(editor.scrollDOM.scrollTop + 24).from;
   const topLine = editor.state.doc.lineAt(top).number;
   let current: EditHeading | null = null;
   for (const h of editHeadings) {
     if (h.line <= topLine) current = h;
     else break;
   }
-  editOutlineEl.querySelectorAll("a.active").forEach((a) => a.classList.remove("active"));
-  if (current) {
-    const link = editOutlineEl.querySelector<HTMLElement>(`a[data-line="${current.line}"]`);
-    link?.classList.add("active");
-  }
+  const scroller = editor.scrollDOM;
+  const atEnd = scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
+  const line = (atEnd ? editHeadings[editHeadings.length - 1] : current ?? editHeadings[0]).line;
+  markChapter(editOutlineEl, editOutlineEl.querySelector<HTMLElement>(`a[data-line="${line}"]`) ?? undefined);
 }
 editor.scrollDOM.addEventListener("scroll", () => markEditOutlineActive(), { passive: true });
 

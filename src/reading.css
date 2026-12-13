@@ -157,7 +157,7 @@
 #preview tbody tr:hover { background: var(--bg-chrome); }
 
 @media (max-width: 1080px) {
-  #read-view:has(.table-scroll) .outline {
+  .app:not(.compact) #read-view:has(.table-scroll) .outline {
     flex-basis: var(--reading-outline);
     width: var(--reading-outline);
   }

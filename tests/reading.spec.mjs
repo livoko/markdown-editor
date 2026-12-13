@@ -163,7 +163,8 @@ test("Aa 可直选五档，和两边的加减按钮共用同一个偏好", async
   for (const [index, size] of [13, 14, 15.5, 17.5, 20].entries()) {
     await toggle.click();
     await expect(options).toHaveCount(5);
-    await expect(picker.locator('[aria-pressed="true"]')).toHaveCount(1);
+    await expect(options.and(page.locator('[aria-pressed="true"]'))).toHaveCount(1);
+    await expect(picker.locator('.layout-options [aria-pressed="true"]')).toHaveCount(1);
     await options.nth(index).click();
     await expect(picker).toBeHidden();
     await expect(page.locator("#preview")).toHaveCSS("font-size", size + "px");

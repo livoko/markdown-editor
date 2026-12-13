@@ -9,10 +9,16 @@ test("收起最近文件后仍可新建和打开，文档图标在右侧，语�
   for (const id of ["btn-new", "btn-open", "btn-export", "btn-save", "btn-copy"]) {
     await expect(page.locator("#" + id)).toBeInViewport({ ratio: 1 });
   }
-  const order = await page.evaluate(() =>
-    ["sidebar-toggle", "btn-new", "btn-open", "btn-export", "filename", "btn-save", "btn-copy", "reading-size", "mode-edit"]
-      .map(id => document.getElementById(id).getBoundingClientRect().left));
-  expect(order).toEqual([...order].sort((a, b) => a - b));
+  for (const ids of [
+    ["sidebar-toggle", "btn-new", "btn-open", "btn-export", "reading-size", "mode-edit"],
+    ["filename", "btn-save", "btn-copy"],
+  ]) {
+    const boxes = await page.evaluate(ids => ids.map(id => document.getElementById(id).getBoundingClientRect().toJSON()), ids);
+    boxes.slice(1).forEach((box, i) => expect(box.left).toBeGreaterThanOrEqual(boxes[i].right));
+  }
+  await expect(page.locator(".document-bar #btn-save")).toBeVisible();
+  await expect(page.locator(".document-bar #btn-copy")).toBeVisible();
+  expect((await page.locator("#btn-save").boundingBox()).y).toBeGreaterThan((await page.locator(".toolbar").boundingBox()).height);
   await page.click("#btn-export");
   await expect(page.locator("#btn-export")).toHaveAttribute("aria-expanded", "true");
   await page.focus("#save-as");
@@ -47,7 +53,8 @@ test("最小窗口的长文件名给保存错误让位，中英文按钮不换�
       const status = document.querySelector("#save-status").getBoundingClientRect();
       const title = document.querySelector(".toolbar-title").getBoundingClientRect();
       const save = document.querySelector("#btn-save").getBoundingClientRect();
-      return bar.scrollWidth <= bar.clientWidth && status.left >= title.left - 1 &&
+      const doc = document.querySelector(".document-bar");
+      return bar.scrollWidth <= bar.clientWidth && doc.scrollWidth <= doc.clientWidth && status.left >= title.left - 1 &&
         status.right <= title.right + 1 && status.right < save.left &&
         [...bar.querySelectorAll("button")].every(b => b.offsetHeight <= 36);
     })).toBe(true);

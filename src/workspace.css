@@ -1,0 +1,170 @@
+/* 两种阅读布局只移动文档名。保存和复制共用同一组控件。 */
+.app {
+  --doc-height: 44px;
+  --doc-pad: clamp(16px, 3vw, 40px);
+  --tool-space: 8px;
+  --tool-icon: 16px;
+  --remove-size: 24px;
+  --panel-tint: color-mix(in srgb, var(--bg-chrome) 56%, var(--bg));
+  --row-active: color-mix(in srgb, var(--text) 6%, var(--bg-chrome));
+}
+.content {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: var(--doc-height) minmax(0, 1fr);
+  min-height: 0;
+}
+.content > :is(.edit-view, .read-view) { display: contents; }
+.content .outline {
+  grid-column: 1;
+  grid-row: 1 / -1;
+  min-height: 0;
+  background: var(--panel-tint);
+}
+.content :is(.editor-pane, .preview-pane) {
+  grid-column: 2;
+  grid-row: 2;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+}
+.document-bar {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--bar-pad) 0 var(--doc-pad);
+  gap: var(--tool-space);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  min-width: 0;
+  z-index: 5;
+  user-select: none;
+  white-space: nowrap;
+}
+.toolbar-title svg {
+  color: var(--text-muted);
+  flex: none;
+  width: var(--tool-icon);
+}
+.toolbar .icon-btn, .document-bar .icon-btn { color: var(--tool-ink); }
+.document-icons button:hover { background: var(--btn-hover); }
+.toolbar .mode-switch button { color: var(--text-muted); min-height: var(--reading-control); }
+.toolbar .mode-switch button:hover { color: var(--text); }
+.icon-btn::after { white-space: nowrap; }
+.file-tools .icon-btn::after { left: 0; transform: none; }
+#btn-export[aria-expanded="true"]::after { display: none; }
+.document-icons .icon-btn::after { left: auto; right: 0; transform: none; }
+.layout-options {
+  display: flex;
+  gap: var(--bar-step);
+  margin-top: var(--bar-gap);
+  padding-top: var(--bar-gap);
+  border-top: 1px solid var(--border);
+}
+.toolbar .reading-size .layout-options button { flex: 1; font-size: var(--bar-text); }
+.toolbar .reading-size :is(.size-options, .layout-options) button[aria-pressed="true"]:enabled {
+  color: var(--text);
+  background: var(--btn-hover);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-weight: 600;
+}
+
+/* 紧凑审阅的大纲可横向滚动，文档操作固定在最右侧。 */
+.compact .toolbar-title { justify-content: center; }
+.compact .content { grid-template-columns: minmax(0, 1fr) auto; }
+.compact .document-bar {
+  background: var(--panel-tint);
+  padding-left: var(--tool-space);
+}
+.compact .content .outline:not(.empty) {
+  grid-row: 1;
+  display: flex;
+  gap: var(--bar-step);
+  align-items: center;
+  width: auto;
+  min-width: 0;
+  padding: 0 var(--bar-pad);
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: thin;
+}
+.compact .outline-title { flex: none; }
+.compact .outline a {
+  display: block;
+  flex: none;
+  max-width: 24em;
+  padding: var(--bar-step) var(--tool-space);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.compact .content .preview-pane { grid-column: 1 / -1; }
+.compact .content:has(#outline.empty) .document-bar {
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+}
+
+/* 管理只影响最近记录，无记录时保留当前文档和未保存草稿。 */
+.sidebar button { cursor: pointer; }
+#recent-manage, #recent-clear {
+  padding: 0 var(--tool-space);
+  border: 0;
+  border-radius: var(--bar-radius);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--bar-small);
+  min-height: var(--bar-button);
+}
+#recent-clear {
+  text-align: left;
+  margin: var(--tool-space);
+  flex-shrink: 0;
+}
+#recent-manage:hover, #recent-manage[aria-pressed="true"], #recent-clear:hover {
+  background: var(--btn-hover);
+  color: var(--text);
+}
+.recent-item { min-height: 56px; }
+.recent-item > svg {
+  position: absolute;
+  left: var(--tool-space);
+  top: 50%;
+  transform: translateY(-50%);
+  width: var(--tool-icon);
+  color: var(--text-muted);
+}
+.recent-item .recent-path { font-size: var(--bar-small); }
+.recent-list:not(.managing) .recent-item:not(.draft) { padding-left: var(--bar-button); }
+.recent-list.managing .recent-item > svg { display: none; }
+.recent-list .recent-item.active { background: var(--row-active); }
+.recent-list .recent-item .recent-remove {
+  width: var(--remove-size);
+  height: var(--remove-size);
+  right: var(--bar-step);
+}
+.managing .recent-remove, .recent-item:focus-within .recent-remove { opacity: 1; }
+.managing .recent-item, .recent-item:is(:hover, :focus-within) { padding-right: var(--bar-button); }
+.sidebar button:focus-visible, .outline a:focus-visible {
+  outline: 2px solid var(--chapter);
+  outline-offset: -2px;
+}
+#preview { padding-block: var(--reading-inset); padding-inline: var(--doc-pad); }
+#preview blockquote {
+  background: var(--bg-chrome);
+  color: var(--tool-ink);
+  padding: var(--bar-gap) var(--bar-pad);
+  border: 0;
+  border-radius: var(--tool-space);
+}
+#preview blockquote > :first-child { margin-top: 0; }
+#preview blockquote > :last-child { margin-bottom: 0; }
+#preview h2 { margin-top: var(--reading-inset); }
+#preview > :first-child, #preview .reading-column > :first-child { margin-top: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .app.anim-ready .sidebar { transition: none; }
+  .pane-enter > :is(.editor-pane, .preview-pane) { animation: none; }
+}

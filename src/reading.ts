@@ -24,6 +24,32 @@ export function initReadingSize(preview: HTMLElement, notify: (message: string) 
   const picker = document.getElementById("size-picker")!;
   const heading = document.getElementById("size-label")!;
   const options = picker.querySelector(".size-options")!;
+  const classic = document.getElementById("layout-classic")!;
+  const compact = document.getElementById("layout-compact")!;
+  const app = document.querySelector(".app")!;
+  const bar = document.querySelector(".document-bar")!;
+  const title = document.querySelector(".toolbar-title")!;
+  const actions = document.querySelector(".document-actions")!;
+  let wide = false;
+  try { wide = localStorage.getItem("readingLayout") === "compact"; } catch { /* 默认三栏 */ }
+  function layout() {
+    const active = wide && !group.classList.contains("hidden");
+    app.classList.toggle("compact", active);
+    if (active) actions.before(title);
+    else bar.prepend(title);
+    classic.setAttribute("aria-pressed", String(!wide));
+    compact.setAttribute("aria-pressed", String(wide));
+  }
+  for (const button of [classic, compact]) {
+    button.addEventListener("click", () => {
+      wide = button === compact;
+      layout();
+      setOpen(false);
+      toggle.focus();
+      try { localStorage.setItem("readingLayout", wide ? "compact" : "classic"); }
+      catch { notify(language === "zh" ? "无法保存布局偏好，本次切换仍有效。" : "Layout changed for this session only."); }
+    });
+  }
   const choices = sizes.map((_, index) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -48,6 +74,8 @@ export function initReadingSize(preview: HTMLElement, notify: (message: string) 
     toggle.title = label + " · " + names[level - 1] + " (" + level + "/" + sizes.length + ")";
     for (const button of [down, up, toggle]) button.setAttribute("aria-label", button.title);
     heading.textContent = label;
+    classic.textContent = zh ? "经典三栏" : "Classic";
+    compact.textContent = zh ? "紧凑审阅" : "Compact";
     reset.textContent = zh ? "恢复默认" : "Reset to default";
     choices.forEach((button, index) => {
       button.textContent = zh ? "字" : "A";
@@ -124,6 +152,7 @@ export function initReadingSize(preview: HTMLElement, notify: (message: string) 
     setVisible(visible: boolean) {
       setOpen(false);
       group.classList.toggle("hidden", !visible);
+      layout();
     },
     setLanguage(lang: "zh" | "en") { language = lang; render(); },
   };
