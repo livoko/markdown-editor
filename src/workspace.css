@@ -1,4 +1,4 @@
-/* 两种阅读布局只移动文档名。保存和复制共用同一组控件。 */
+/* 文件名、保存与复制固定在同一工具栏，切换布局时不移动控件。 */
 .app {
   --doc-height: 44px;
   --doc-pad: clamp(16px, 3vw, 40px);
@@ -8,61 +8,68 @@
   --panel-tint: color-mix(in srgb, var(--bg-chrome) 56%, var(--bg));
   --row-active: color-mix(in srgb, var(--text) 6%, var(--bg-chrome));
 }
-.content {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: var(--doc-height) minmax(0, 1fr);
-  min-height: 0;
-}
-.content > :is(.edit-view, .read-view) { display: contents; }
+.content { min-height: 0; }
 .content .outline {
-  grid-column: 1;
-  grid-row: 1 / -1;
+  flex-shrink: 0;
   min-height: 0;
   background: var(--panel-tint);
 }
-.content :is(.editor-pane, .preview-pane) {
-  grid-column: 2;
-  grid-row: 2;
-  min-height: 0;
-  min-width: 0;
-  width: 100%;
-}
-.document-bar {
-  grid-column: 2;
-  grid-row: 1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 var(--bar-pad) 0 var(--doc-pad);
-  gap: var(--tool-space);
-  border-bottom: 1px solid var(--border);
-  background: var(--bg);
-  min-width: 0;
-  z-index: 5;
-  user-select: none;
-  white-space: nowrap;
-}
+.content :is(.editor-pane, .preview-pane) { min-height: 0; min-width: 0; }
 .toolbar-title svg {
   color: var(--text-muted);
   flex: none;
   width: var(--tool-icon);
 }
-.toolbar .icon-btn, .document-bar .icon-btn { color: var(--tool-ink); }
+.toolbar .icon-btn { color: var(--tool-ink); }
 .document-icons button:hover { background: var(--btn-hover); }
 .toolbar .mode-switch button { color: var(--text-muted); min-height: var(--reading-control); }
 .toolbar .mode-switch button:hover { color: var(--text); }
 .icon-btn::after { white-space: nowrap; }
 .file-tools .icon-btn::after { left: 0; transform: none; }
 #btn-export[aria-expanded="true"]::after { display: none; }
-.document-icons .icon-btn::after { left: auto; right: 0; transform: none; }
-.layout-options {
+.theme-wrap { position: relative; }
+#theme-toggle, #theme-menu button {
   display: flex;
-  gap: var(--bar-step);
+  align-items: center;
+  gap: var(--tool-space);
+  min-height: var(--bar-button);
+}
+#theme-toggle::after {
+  content: "";
+  margin-left: auto;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 1px 1px 0 0;
+  transform: rotate(45deg);
+}
+#theme-toggle[aria-expanded="true"] { background: var(--btn-hover); }
+#theme-menu { left: calc(100% + 8px); top: -5px; min-width: 180px; }
+#theme-menu button::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--sample);
+}
+[data-palette="light"] { --sample: var(--sample-light); }
+[data-palette="blue"] { --sample: var(--sample-blue); }
+[data-palette="paper"] { --sample: var(--sample-paper); }
+[data-palette="dark"] { --sample: var(--sample-dark); }
+[data-palette="system"] { --sample: linear-gradient(120deg, var(--sample-light) 50%, var(--sample-dark) 50%); }
+#theme-menu [aria-pressed="true"]::after { content: "✓"; margin-left: auto; }
+:root[data-theme="paper"] .editor-pane :is(.cm-gutters, .cm-activeLineGutter, .cm-activeLine) {
+  background: var(--bg-chrome);
+  color: var(--text);
+}
+.document-icons .icon-btn::after { left: auto; right: 0; transform: none; }
+#layout-label {
   margin-top: var(--bar-gap);
   padding-top: var(--bar-gap);
   border-top: 1px solid var(--border);
 }
+.layout-options { display: flex; gap: var(--bar-step); }
 .toolbar .reading-size .layout-options button { flex: 1; font-size: var(--bar-text); }
 .toolbar .reading-size :is(.size-options, .layout-options) button[aria-pressed="true"]:enabled {
   color: var(--text);
@@ -71,15 +78,45 @@
   font-weight: 600;
 }
 
-/* 紧凑审阅的大纲可横向滚动，文档操作固定在最右侧。 */
-.compact .toolbar-title { justify-content: center; }
-.compact .content { grid-template-columns: minmax(0, 1fr) auto; }
-.compact .document-bar {
-  background: var(--panel-tint);
-  padding-left: var(--tool-space);
+.document-info {
+  color: var(--text-muted);
+  font-size: var(--bar-small);
+  line-height: 1.6;
+  padding: 0 var(--tool-space);
+  border-bottom: 1px solid var(--border);
+}
+.document-info summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: var(--bar-gap) 0;
+}
+.document-info summary:hover { color: var(--text); }
+.info-fields {
+  display: grid;
+  gap: var(--bar-step);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+  padding-bottom: var(--bar-gap);
+  max-height: 32vh;
+  overflow-y: auto;
+}
+.compact .read-view { flex-direction: column; position: relative; }
+.compact .document-info { flex: none; border: none; }
+.compact .info-fields {
+  position: absolute;
+  top: var(--doc-height);
+  left: var(--bar-pad);
+  z-index: 2;
+  width: min(360px, 90%);
+  padding: var(--bar-gap);
+  box-shadow: var(--bar-tip-shadow);
+  background: var(--btn-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--bar-radius);
 }
 .compact .content .outline:not(.empty) {
-  grid-row: 1;
+  height: var(--doc-height);
   display: flex;
   gap: var(--bar-step);
   align-items: center;
@@ -101,11 +138,7 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.compact .content .preview-pane { grid-column: 1 / -1; }
-.compact .content:has(#outline.empty) .document-bar {
-  grid-column: 1 / -1;
-  justify-content: flex-end;
-}
+.compact .preview-pane { width: 100%; height: auto; }
 
 /* 管理只影响最近记录，无记录时保留当前文档和未保存草稿。 */
 .sidebar button { cursor: pointer; }

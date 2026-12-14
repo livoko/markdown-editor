@@ -1,6 +1,7 @@
 import { showHistoryDialog, type SnapshotInfo } from "./history";
 import { copyDocument } from "./clipboard";
-import { chapters, initOutline, markChapter } from "./outline";
+import { initThemePicker, type Palette } from "./theme";
+import { chapters, frontMatterLines, initOutline, markChapter, prepareOutline } from "./outline";
 import "./workspace.css";
 import { initReadingSize, formatTables, enableTableBreaks } from "./reading";
 import { EditorView, basicSetup } from "codemirror";
@@ -113,7 +114,7 @@ const I18N = {
     optWord: "全字匹配",
     optRegex: "正则表达式",
     noResults: "无结果",
-    exportLabel: "更多文件操作",
+    exportLabel: "更多",
     exportHtml: "导出 HTML",
     exportPdf: "导出 PDF",
     copyAll: "复制全文",
@@ -247,7 +248,7 @@ const I18N = {
     optWord: "Whole word",
     optRegex: "Regular expression",
     noResults: "No results",
-    exportLabel: "More file actions",
+    exportLabel: "More",
     exportHtml: "Export HTML",
     exportPdf: "Export PDF",
     copyAll: "Copy all",
@@ -476,6 +477,10 @@ function getContent(): string {
 }
 
 function setContent(text: string) {
+  for (const nav of [outlineEl, editOutlineEl]) {
+    nav.querySelector(".document-info")?.remove();
+    nav.scrollTop = nav.scrollLeft = 0;
+  }
   historySession?.abort(); // 换文档或重新载入时丢弃旧文档的历史请求
   loadingContent = true;
   // 换成全新的 EditorState：撤销历史一并清空，避免 ⌘Z 退回到上一个文件的内容
@@ -653,8 +658,15 @@ function updateWindowTitle() {
 // ---------- 阅读预览 ----------
 const buildOutline = initOutline(previewEl, outlineEl);
 const readingSize = initReadingSize(previewEl, showToast);
+function documentHeader() {
+  const doc = editor.state.doc;
+  const end = frontMatterLines(n => n <= doc.lines ? doc.line(n).text : undefined);
+  return { start: 1 + end, metadata: end ? doc.sliceString(doc.line(2).from, doc.line(end - 1).to) : "" };
+}
 function renderPreview() {
-  const text = getContent();
+  const doc = editor.state.doc;
+  const { start: first, metadata } = documentHeader();
+  const text = first > doc.lines ? "" : doc.sliceString(doc.line(first).from);
   if (!text.trim()) {
     // 空文档：别留一片白，给出下一步
     const s = t();
@@ -662,7 +674,7 @@ function renderPreview() {
     const box = document.createElement("div");
     box.className = "read-empty";
     const p = document.createElement("p");
-    p.textContent = s.readEmpty;
+    p.textContent = metadata ? (lang === "zh" ? "这份文档只有文档信息，还没有正文" : "This document has metadata but no body yet.") : s.readEmpty;
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "read-empty-btn";
@@ -670,12 +682,12 @@ function renderPreview() {
     btn.addEventListener("click", () => switchMode("edit"));
     box.append(p, btn);
     previewEl.appendChild(box);
-    buildOutline(t().outline);
+    buildOutline(t().outline, metadata);
     return;
   }
   previewEl.innerHTML = md.render(text, { reading: true });
   formatTables(previewEl);
-  buildOutline(t().outline);
+  buildOutline(t().outline, metadata);
   loadLocalImages(previewEl);
 }
 
@@ -1700,10 +1712,12 @@ function exportPdf() {
 
 function toggleExportMenu(e: Event) {
   e.stopPropagation();
+  themePicker.close();
   exportBtn.setAttribute("aria-expanded", String(!exportMenu.classList.toggle("hidden")));
 }
 
 function closeExportMenu() {
+  themePicker.close();
   exportMenu.classList.add("hidden");
   exportBtn.setAttribute("aria-expanded", "false");
 }
@@ -1755,6 +1769,7 @@ function applyLang() {
   recentClearBtn.title = s.clearTip;
   recentClearBtn.setAttribute("aria-label", s.clearAll);
   readingSize.setLanguage(lang);
+  themePicker.setLanguage(lang);
   langToggle.textContent = s.langLabel;
   langToggle.title = s.switchTo;
   // 查找/替换弹窗文案
@@ -1785,7 +1800,7 @@ function applyLang() {
   updateWindowTitle();
   renderRecent();
   if (mode === "read") renderPreview();
-  else if (editOutlineEl.firstElementChild) editOutlineEl.firstElementChild.textContent = s.outline;
+  if (editOutlineEl.firstElementChild) buildEditOutline();
 }
 
 function setLang(next: Lang) {
@@ -1806,18 +1821,20 @@ function toggleLang() {
 const hljsStyle = document.createElement("style");
 document.head.appendChild(hljsStyle);
 
-function applyTheme(dark: boolean) {
+function applyTheme(palette: Palette) {
+  const dark = palette === "dark";
   isDarkTheme = dark;
   editor.dispatch({
     effects: themeCompartment.reconfigure(dark ? oneDark : []),
   });
   hljsStyle.textContent = dark ? githubDark : githubLight;
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document.documentElement.dataset.theme = palette;
+  if (PLATFORM.includes("win")) {
+    invoke("set_caption", { palette }).catch(error => console.warn("Window caption", error));
+  }
 }
 
-const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
-applyTheme(darkQuery.matches);
-darkQuery.addEventListener("change", (e) => applyTheme(e.matches));
+const themePicker = initThemePicker(applyTheme, closeExportMenu, showToast);
 
 // ---------- 事件绑定 ----------
 document.getElementById("btn-new")!.addEventListener("click", newFile);
@@ -2070,11 +2087,11 @@ type EditHeading = { line: number; level: number; text: string };
 let editHeadings: EditHeading[] = [];
 
 // 扫描 ATX 标题（# ~ ####），跳过代码块里的 #
-function scanHeadings(): EditHeading[] {
+function scanHeadings(start: number): EditHeading[] {
   const doc = editor.state.doc;
   const out: EditHeading[] = [];
   let fence: string | null = null;
-  for (let i = 1; i <= doc.lines; i++) {
+  for (let i = start; i <= doc.lines; i++) {
     const text = doc.line(i).text;
     const f = /^\s{0,3}(`{3,}|~{3,})/.exec(text);
     if (f) {
@@ -2093,19 +2110,12 @@ function scanHeadings(): EditHeading[] {
 }
 
 function buildEditOutline() {
-  const scanned = scanHeadings();
+  const { start, metadata } = documentHeader();
+  const scanned = scanHeadings(start);
   const firstLine = scanned[0]?.line;
-  editHeadings = chapters(scanned, !!firstLine && !editor.state.doc.sliceString(0, editor.state.doc.line(firstLine).from).trim());
-  editOutlineEl.innerHTML = "";
-  if (editHeadings.length === 0) {
-    editOutlineEl.classList.add("empty");
-    return;
-  }
-  editOutlineEl.classList.remove("empty");
-  const title = document.createElement("div");
-  title.className = "outline-title";
-  title.textContent = t().outline;
-  editOutlineEl.appendChild(title);
+  const doc = editor.state.doc;
+  editHeadings = chapters(scanned, !!firstLine && !doc.sliceString(doc.line(start).from, doc.line(firstLine).from).trim());
+  prepareOutline(editOutlineEl, t().outline, !!editHeadings.length, metadata);
   editHeadings.forEach((h) => {
     const a = document.createElement("a");
     a.textContent = a.title = h.text;

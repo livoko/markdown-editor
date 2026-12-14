@@ -106,8 +106,10 @@ function luminance(value) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-const themes = read("src/styles.css").match(/:root(?:\[data-theme="dark"\])?\s*\{[^}]+\}/g) ?? [];
-if (themes.length !== 2) errors.push("缺少亮色或暗色主题");
+const themes = read("src/styles.css").match(/:root(?:\[data-theme="[\w-]+"\])?\s*\{[^}]+\}/g) ?? [];
+for (const key of [":root ", ':root[data-theme="dark"]', ':root[data-theme="paper"]', ':root[data-theme="blue"]']) {
+  if (!themes.some(theme => theme.startsWith(key))) errors.push("缺少主题 " + key);
+}
 for (const theme of themes) {
   const colors = Object.fromEntries([...theme.matchAll(/--([\w-]+):\s*#([\da-f]{6})\s*;/gi)].map(m => [m[1], m[2]]));
   for (const bg of ["bg", "bg-chrome", "btn-bg", "btn-hover"]) {

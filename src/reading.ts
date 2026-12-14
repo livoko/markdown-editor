@@ -23,20 +23,18 @@ export function initReadingSize(preview: HTMLElement, notify: (message: string) 
   const toggle = document.querySelector<HTMLButtonElement>("#size-toggle")!;
   const picker = document.getElementById("size-picker")!;
   const heading = document.getElementById("size-label")!;
+  const layoutLabel = document.getElementById("layout-label")!;
   const options = picker.querySelector(".size-options")!;
   const classic = document.getElementById("layout-classic")!;
   const compact = document.getElementById("layout-compact")!;
   const app = document.querySelector(".app")!;
-  const bar = document.querySelector(".document-bar")!;
-  const title = document.querySelector(".toolbar-title")!;
-  const actions = document.querySelector(".document-actions")!;
   let wide = false;
   try { wide = localStorage.getItem("readingLayout") === "compact"; } catch { /* 默认三栏 */ }
   function layout() {
     const active = wide && !group.classList.contains("hidden");
+    const info = app.querySelector<HTMLDetailsElement>("#outline .document-info");
+    if (info && active !== app.classList.contains("compact")) info.open = !active;
     app.classList.toggle("compact", active);
-    if (active) actions.before(title);
-    else bar.prepend(title);
     classic.setAttribute("aria-pressed", String(!wide));
     compact.setAttribute("aria-pressed", String(wide));
   }
@@ -65,13 +63,15 @@ export function initReadingSize(preview: HTMLElement, notify: (message: string) 
     const zh = language === "zh";
     const label = zh ? "阅读字号" : "Reading font size";
     const names = zh ? ["最小", "较小", "默认", "较大", "最大"] : ["Smallest", "Small", "Default", "Large", "Largest"];
-    group.setAttribute("aria-label", label);
+    const settings = zh ? "阅读字号与布局" : "Reading font size and layout";
+    group.setAttribute("aria-label", settings);
+    layoutLabel.textContent = zh ? "阅读布局" : "Reading layout";
     preview.style.setProperty("--reading-size", sizes[level - 1] + "px");
     down.disabled = level === 1;
     up.disabled = level === sizes.length;
     down.title = down.disabled ? (zh ? "已是最小字号" : "Minimum font size") : (zh ? "缩小阅读字号" : "Decrease font size");
     up.title = up.disabled ? (zh ? "已是最大字号" : "Maximum font size") : (zh ? "放大阅读字号" : "Increase font size");
-    toggle.title = label + " · " + names[level - 1] + " (" + level + "/" + sizes.length + ")";
+    toggle.title = settings + " · " + names[level - 1] + " (" + level + "/" + sizes.length + ")";
     for (const button of [down, up, toggle]) button.setAttribute("aria-label", button.title);
     heading.textContent = label;
     classic.textContent = zh ? "经典三栏" : "Classic";

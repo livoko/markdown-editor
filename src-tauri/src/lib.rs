@@ -5,6 +5,8 @@ use tauri::{Emitter, Manager};
 #[cfg(target_os = "macos")]
 use tauri::RunEvent;
 
+mod caption;
+
 /// 保存启动时待打开的文件路径（Finder 双击 → app 冷启动时，前端可能还没准备好接收事件）
 struct PendingFile(Mutex<Option<String>>);
 
@@ -593,6 +595,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(PendingFile(Mutex::new(initial_file)))
         .invoke_handler(tauri::generate_handler![
+            caption::set_caption,
             read_file,
             write_file,
             take_pending_file,

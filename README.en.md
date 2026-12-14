@@ -22,12 +22,13 @@ A clean desktop Markdown editor for macOS and Windows with separate reading and 
 - **Wide tables** — long descriptions get more room, short IDs stay together, and links wrap. Scroll within wide tables. Plain `<br>` tags in table cells create line breaks in reading mode.
 - **GFM rendering**: headings, lists, task lists, tables, code highlighting, blockquotes, and more
 - **Syntax-highlighted editor** (CodeMirror 6) with undo and find
-- **Toolbar** — New document, Open file and More stay available when you hide recent files (`⌘\`). Save and Copy all stay above the document. Hover or focus for tips.
+- **Toolbar** — New document, Open file and More stay available when you hide recent files (`⌘\`). The filename sits in the center. Save and Copy all appear to the left of the font controls. Hover or focus for tips.
+- **Document info** — Common YAML fields wrap individually above the outline. Collapse this section in Classic or open it on demand in Compact. Editing, saving and copying Markdown preserve the source.
 - **Recent files** — Remove one entry with × or choose Manage to clear the list after confirmation. Both actions support Undo and keep files on disk.
 - **Reading layout** — Use Aa to switch between Classic and Compact. Compact puts the outline above the text. The app remembers your choice. The outline skips a single leading H1 and highlights the current section.
 - **File association**: can be set as the default app for `.md` files, double-click to open from Finder
 - **Export to HTML / PDF** (HTML is a self-contained styled file; PDF via system print)
-- Follows the **system light/dark theme**
+- **More (…) → Color theme** — Choose Neutral gray, Blue and white, Warm paper or Dark, or follow the system by default. The app remembers your choice independently of reading size and layout.
 - Automatic naming and saving for new documents, manual saving for existing files, Save As and version history. Restore is enabled only after the selected version loads. A failed backup stops the restore. You can undo a restore in edit mode.
 - Paste images into a sibling `assets/` folder, switch files quickly, find and replace, and switch between English and Chinese
 

@@ -23,6 +23,7 @@ export const test = base.extend({
             switch (cmd) {
               case "plugin:event|listen": handlers[args.event] = callbacks[args.handler]; return args.handler;
               case "plugin:window|set_title":
+              case "set_caption":
               case "plugin:window|destroy":
               case "move_history":
               case "clear_draft":

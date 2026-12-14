@@ -1,7 +1,7 @@
 :root {
   /* 浅色主题 */
   --bg: #ffffff;
-  --bg-chrome: #f5f5f7;
+  --bg-chrome: #f5f5f5;
   --border: #e2e2e6;
   --text: #1d1d1f;
   --text-muted: #62626c;
@@ -16,11 +16,49 @@
   --btn-primary-text: #ffffff;
   --danger: #d70015;
   --ok: #248a3d;
+  --top-bg: #f5f5f5;
+  --sample-light: #ededed;
+  --sample-blue: #b9d4f8;
+  --sample-paper: #efdbb9;
+  --sample-dark: #353535;
+}
+
+:root[data-theme="blue"] {
+  --bg: #ffffff;
+  --bg-chrome: #edf3fb;
+  --border: #d6e0ed;
+  --text: #1b293d;
+  --text-muted: #53657e;
+  --tool-ink: #314058;
+  --chapter: #175cb3;
+  --btn-bg: #ffffff;
+  --btn-hover: #e3ecf8;
+  --switch-bg: #e5e8ed;
+  --code-bg: #f4f7fc;
+}
+
+:root[data-theme="paper"] {
+  --bg: #fffbf3;
+  --bg-chrome: #f4efe6;
+  --top-bg: #f4efe6;
+  --border: #dfd7c9;
+  --text: #382f27;
+  --text-muted: #736454;
+  --tool-ink: #514438;
+  --chapter: #385f88;
+  --accent: #925025;
+  --btn-primary-bg: #925025;
+  --btn-bg: #fffcf6;
+  --btn-hover: #eee5d9;
+  --switch-bg: #e6ded1;
+  --code-bg: #f6f0e6;
 }
 
 :root[data-theme="dark"] {
+  color-scheme: dark;
+  --top-bg: #292929;
   --bg: #1e1e1e;
-  --bg-chrome: #2a2a2c;
+  --bg-chrome: #292929;
   --border: #3a3a3d;
   --text: #e6e6e6;
   --text-muted: #b4b4bc;
@@ -211,7 +249,7 @@ body {
 /* ---------- 查找/替换弹窗（右上角浮层） ---------- */
 .find-popup {
   position: absolute;
-  top: calc(var(--doc-height) + 8px);
+  top: var(--tool-space);
   right: 16px;
   z-index: 50;
   display: flex;
@@ -380,8 +418,8 @@ body {
   align-items: center;
   gap: var(--bar-gap);
   height: 48px;
-  padding: 0 var(--bar-pad) 0 8px;
-  background: var(--bg-chrome);
+  padding: 0 var(--tool-space);
+  background: var(--top-bg);
   border-bottom: 1px solid var(--border);
   user-select: none;
   white-space: nowrap;
@@ -396,10 +434,12 @@ body {
 .document-actions {
   grid-column: 3;
   justify-self: end;
+  padding-right: var(--tool-space);
   gap: var(--bar-gap);
 }
 
 .toolbar-title {
+  justify-content: center;
   min-width: 0;
   font-size: var(--bar-text);
   font-weight: 500;
@@ -412,7 +452,7 @@ body {
   text-overflow: ellipsis;
 }
 
-:is(.toolbar, .document-bar) button {
+.toolbar button {
   border: none;
   border-radius: var(--bar-radius);
   background: transparent;
@@ -431,12 +471,12 @@ body {
   background: var(--btn-hover);
 }
 
-:is(.toolbar, .document-bar) button:focus-visible, .statusbar button:focus-visible {
+.toolbar button:focus-visible, .statusbar button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
-:is(.toolbar, .document-bar) .icon-btn {
+.toolbar .icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -444,8 +484,8 @@ body {
   padding: 0;
 }
 
-.document-bar .toolbar-save:not(.is-dirty) { color: var(--text-muted); }
-.document-bar .toolbar-save.is-dirty {
+.toolbar .toolbar-save:not(.is-dirty) { color: var(--text-muted); }
+.toolbar .toolbar-save.is-dirty {
   background: var(--btn-primary-bg);
   color: var(--btn-primary-text);
 }
@@ -522,7 +562,7 @@ body {
   display: none;
 }
 
-.document-bar .copy-btn.copied {
+.toolbar .copy-btn.copied {
   color: var(--ok);
 }
 
@@ -1188,7 +1228,7 @@ body {
     background: transparent;
   }
 }
-:is(.toolbar, .document-bar) .save-status {
+.toolbar .save-status {
   flex: none;
   padding: var(--bar-step) calc(2 * var(--bar-step));
   color: var(--text-muted);

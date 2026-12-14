@@ -11,7 +11,7 @@
   --reading-choice: 40px;
   --reading-panel-gap: 12px;
   --reading-shadow: 0 6px 24px color-mix(in srgb, var(--text) 12%, transparent);
-  --reading-active: color-mix(in srgb, var(--accent) 12%, var(--btn-bg));
+  --reading-active: var(--btn-hover);
   --reading-column: 724px;
   --reading-table: 1100px;
   --reading-inset: 24px;
@@ -51,9 +51,21 @@
   color: var(--text-muted);
 }
 .toolbar .reading-size #size-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--reading-step);
   font-family: Georgia, serif;
   font-size: var(--reading-icon-large);
   min-width: calc(var(--reading-control) + var(--reading-gap));
+}
+.toolbar .reading-size #size-toggle::after {
+  content: "";
+  width: var(--reading-step);
+  height: var(--reading-step);
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: translateY(-1px) rotate(45deg);
 }
 .toolbar .reading-size button:disabled { opacity: 0.48; cursor: default; }
 .toolbar .reading-size button:enabled:hover { background: var(--btn-hover); }
@@ -103,7 +115,7 @@
 .toolbar .size-options button[data-level] { font-size: var(--glyph); }
 
 .toolbar .reading-size button:is([aria-expanded="true"], [aria-pressed="true"]):enabled {
-  color: var(--accent);
+  color: var(--text);
   background: var(--reading-active);
 }
 .toolbar .size-options button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); }

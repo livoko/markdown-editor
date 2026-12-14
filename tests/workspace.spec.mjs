@@ -1,14 +1,14 @@
 import { test, expect } from "./desktop.mjs";
 
-test("窄窗口含表格的紧凑审阅，大纲用满文档按钮左侧空间", async ({ page, openDocument }) => {
+test("窄窗口含表格的紧凑审阅，大纲用满整行", async ({ page, openDocument }) => {
   await page.setViewportSize({ width: 880, height: 480 });
   await page.emulateMedia({ colorScheme: "dark" });
   await openDocument("# 总标题\n\n## 场景与处理方式\n\n|编号|选项|\n|---|---|\n|1|思考|\n\n## 待确认问题\n\n## 复核清单");
   await page.click("#size-toggle");
   await page.click("#layout-compact");
   const outline = await page.locator("#outline").boundingBox();
-  const actions = await page.locator(".document-bar").boundingBox();
-  expect(Math.abs(outline.x + outline.width - actions.x)).toBeLessThanOrEqual(1);
+  const content = await page.locator(".content").boundingBox();
+  expect(Math.abs(outline.width - content.width)).toBeLessThanOrEqual(1);
   await expect(page.locator("#outline a").last()).toBeInViewport({ ratio: 1 });
   await expect(page.locator("#btn-copy")).toBeInViewport({ ratio: 1 });
 });
@@ -69,7 +69,7 @@ test("Windows 快捷键，连续点击大纲后手动回滚，紧凑布局无章
   await expect(page.locator("#btn-save")).toBeInViewport({ ratio: 1 });
 });
 
-test("通栏图标和固定文档栏，当前章节用蓝字，阅读按钮和文件使用中性色", async ({ page, openDocument }) => {
+test("通栏图标和固定文档操作，当前章节用蓝字，阅读按钮和文件使用中性色", async ({ page, openDocument }) => {
   await openDocument(sample);
   for (const id of ["btn-new", "btn-open", "btn-export"]) {
     await expect(page.locator("#" + id)).toHaveText("");
@@ -115,7 +115,9 @@ test("紧凑审阅横向大纲与字号独立记忆，切回三栏，编辑仍�
   await page.setViewportSize({ width: 880, height: 480 });
   await openDocument(sample);
   await page.click("#size-up");
+  await expect(page.locator("#size-toggle")).toHaveAttribute("title", /阅读字号与布局/);
   await page.click("#size-toggle");
+  await expect(page.locator("#layout-label")).toHaveText("阅读布局");
   await page.getByRole("button", { name: "紧凑审阅" }).click();
   await page.reload();
   await expect(page.locator("#preview")).toHaveCSS("font-size", "17.5px");
@@ -124,12 +126,13 @@ test("紧凑审阅横向大纲与字号独立记忆，切回三栏，编辑仍�
   expect(bar.height).toBeLessThanOrEqual(48);
   expect(bar.width).toBeGreaterThan(400);
   await page.click("#mode-edit");
-  await expect(page.locator(".document-bar #btn-save")).toBeInViewport();
+  await expect(page.locator(".toolbar #btn-save")).toBeInViewport();
   await page.click("#mode-read");
   await page.click("#lang-toggle");
   await page.click("#size-toggle");
+  await expect(page.locator("#layout-label")).toHaveText("Reading layout");
   await page.getByRole("button", { name: "Classic" }).click();
-  await expect(page.locator(".document-bar #filename")).toBeVisible();
+  await expect(page.locator(".toolbar #filename")).toBeVisible();
   await expect(page.locator("#outline")).toContainText("Outline");
   expect((await page.locator("#outline").boundingBox()).height).toBeGreaterThan(200);
 });
