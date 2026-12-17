@@ -23,7 +23,7 @@ import {
 import MarkdownIt from "markdown-it";
 import taskLists from "markdown-it-task-lists";
 import hljs from "highlight.js";
-import { enableDiagrams, renderDiagrams, staticDiagrams, DIAGRAM_EXPORT_CSS } from "./diagram";
+import { enableExtras, renderExtras, staticExtras, EXTRAS_EXPORT_CSS } from "./extras";
 import githubLight from "highlight.js/styles/github.css?inline";
 import githubDark from "highlight.js/styles/github-dark.css?inline";
 
@@ -383,7 +383,7 @@ const md = new MarkdownIt({
     }
     return '<pre class="hljs"><code>' + escapeHtml(str) + "</code></pre>";
   },
-}).use(taskLists, { label: true }).use(enableTableBreaks).use(enableDiagrams);
+}).use(taskLists, { label: true }).use(enableTableBreaks).use(enableExtras);
 
 // ---------- CodeMirror 编辑器 ----------
 const themeCompartment = new Compartment();
@@ -699,11 +699,11 @@ function renderPreview() {
     buildOutline(t().outline, metadata);
     return;
   }
-  previewEl.innerHTML = md.render(text, { reading: true });
+  previewEl.innerHTML = md.render(text, { reading: true, lang });
   formatTables(previewEl);
   buildOutline(t().outline, metadata);
   loadLocalImages(previewEl);
-  void renderDiagrams(previewEl, isDarkTheme, lang);
+  renderExtras(previewEl, isDarkTheme, lang);
 }
 
 // ---------- 模式切换 ----------
@@ -1724,10 +1724,10 @@ async function buildStandaloneHtml(): Promise<string> {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
 <style>${EXPORT_CSS}
-${githubLight}${DIAGRAM_EXPORT_CSS}</style>
+${githubLight}${EXTRAS_EXPORT_CSS}</style>
 </head>
 <body>
-${await staticDiagrams(md.render(getContent()), lang)}
+${await staticExtras(md.render(getContent(), { lang }), lang, "file")}
 </body>
 </html>`;
 }
@@ -1758,7 +1758,7 @@ async function exportPdf() {
   closeExportMenu();
   const shown = Date.now(); // 先出提示，图画完再弹打印框，避免打出空白
   showToast(IS_MAC ? t().pdfHintMac : t().pdfHintWin, { duration: 9000 });
-  printArea.innerHTML = await staticDiagrams(md.render(getContent()), lang);
+  printArea.innerHTML = await staticExtras(md.render(getContent(), { lang }), lang, "print");
   const prev = hljsStyle.textContent; // 打印时强制浅色代码高亮
   hljsStyle.textContent = githubLight;
   const restore = () => {
@@ -1889,7 +1889,7 @@ function applyTheme(palette: Palette) {
   });
   hljsStyle.textContent = dark ? githubDark : githubLight;
   document.documentElement.dataset.theme = palette;
-  void renderDiagrams(previewEl, dark, lang);
+  renderExtras(previewEl, dark, lang);
   if (PLATFORM.includes("win")) {
     invoke("set_caption", { palette }).catch(error => console.warn("Window caption", error));
   }
@@ -2098,6 +2098,8 @@ previewEl.addEventListener("click", (e) => {
   if (!anchor) return;
   e.preventDefault(); // 阻止 webview 自身跳转
   const href = anchor.getAttribute("href");
+  // 脚注编号与返回箭头：在正文内跳转
+  if (href?.startsWith("#")) return previewEl.querySelector(`[id="${CSS.escape(href.slice(1))}"]`)?.scrollIntoView({ block: "center" });
   if (!href || !/^(https?:|mailto:)/i.test(href)) return;
   try {
     openUrl(href).catch(() => window.open(href, "_blank", "noopener"));
@@ -2251,7 +2253,7 @@ function updateStats() {
 // =====================================================================
 function buildRichHtml(text: string): string {
   const box = document.createElement("div");
-  box.innerHTML = md.render(text);
+  box.innerHTML = md.render(text, { lang });
   const style = (sel: string, css: string) =>
     box.querySelectorAll<HTMLElement>(sel).forEach((el) => el.setAttribute("style", css));
   style("table", "border-collapse:collapse;margin:8px 0;");

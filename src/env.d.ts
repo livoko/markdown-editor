@@ -17,3 +17,10 @@ declare module "markdown-it-task-lists" {
   const plugin: (md: MarkdownIt, options?: TaskListsOptions) => void;
   export default plugin;
 }
+
+// markdown-it-texmath 没有类型声明，这里只用到插件本身
+declare module "markdown-it-texmath" {
+  import type MarkdownIt from "markdown-it";
+  const plugin: (md: MarkdownIt, options?: Record<string, unknown>) => void;
+  export default plugin;
+}

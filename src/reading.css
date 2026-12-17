@@ -200,3 +200,24 @@
 #preview .diagram-error { margin: 0 0 8px; color: var(--danger); font-size: 13px; }
 .print-area figure.diagram { margin: 0 0 16px; text-align: center; break-inside: avoid; }
 .print-area .diagram-error { color: var(--danger); font-size: 13px; text-align: left; }
+
+/* 公式：独立公式过宽时在公式内横向滚动 */
+.markdown-body .math-display { margin: 16px 0; overflow-x: auto; overflow-y: hidden; text-align: center; }
+.markdown-body .math-eqno { float: right; color: var(--text-muted); }
+
+/* 提示框：> [!NOTE] 等五种，颜色取主题变量 */
+.markdown-body .markdown-alert { --alert: var(--accent); margin: 16px 0; padding: 4px 16px; border-left: 3px solid var(--alert); }
+.markdown-body .markdown-alert-tip { --alert: var(--ok); }
+.markdown-body .markdown-alert-important { --alert: var(--violet); }
+.markdown-body .markdown-alert-warning { --alert: var(--warn); }
+.markdown-body .markdown-alert-caution { --alert: var(--danger); }
+.markdown-body .markdown-alert-title { margin: 4px 0; color: var(--alert); font-weight: 600; }
+.markdown-body .markdown-alert > :last-child { margin-bottom: 4px; }
+
+/* 脚注 */
+.markdown-body .footnotes-sep { margin-top: 32px; }
+.markdown-body .footnotes { color: var(--text-muted); font-size: 0.9em; }
+.markdown-body :is(.footnote-ref a, .footnote-backref) { text-decoration: none; }
+.markdown-body .markdown-alert-title + p { margin-top: 4px; }
+/* 写错的公式：KaTeX 默认暗红写在行内样式里，深色主题下看不清，改用主题的危险色 */
+.markdown-body .katex-error { color: var(--danger) !important; }

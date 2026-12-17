@@ -16,6 +16,7 @@
   --btn-primary-text: #ffffff;
   --danger: #d70015;
   --ok: #248a3d;
+  --warn: #9a6700; --violet: #8250df; /* 提示框：警告、重要 */
   --top-bg: #f5f5f5;
   --sample-light: #ededed;
   --sample-blue: #b9d4f8;
@@ -73,6 +74,7 @@
   --btn-primary-text: #ffffff;
   --danger: #ff6961;
   --ok: #4cd964;
+  --warn: #e3b341; --violet: #b392f0;
 }
 
 * {
