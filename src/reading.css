@@ -174,3 +174,29 @@
     width: var(--reading-outline);
   }
 }
+
+/* mermaid 图表：右上角切换「图 / 代码」，图按原始宽度显示，放不下时在图内横向滚动 */
+#preview figure.diagram { position: relative; margin: 0 0 16px; }
+#preview .diagram-switch {
+  position: absolute; top: 8px; right: 8px; z-index: 1;
+  display: flex; gap: 0; padding: 0; border: 1px solid var(--border); border-radius: 6px;
+  overflow: hidden; background: var(--btn-bg);
+}
+#preview .diagram-switch button {
+  padding: 4px 8px; border: 0; background: transparent; color: var(--text-muted);
+  font: inherit; font-size: 12px; line-height: 16px; cursor: pointer;
+}
+#preview .diagram-switch button:hover { background: var(--btn-hover); color: var(--text); }
+#preview .diagram-switch button[aria-pressed="true"] { background: var(--switch-bg); color: var(--text); font-weight: 600; }
+#preview .diagram-switch button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#preview .diagram-canvas {
+  overflow-x: auto; padding: 40px 16px 16px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--bg); text-align: center;
+}
+#preview .diagram-canvas svg { display: inline-block; height: auto; }
+#preview figure.diagram[data-view="diagram"] > .diagram-source,
+#preview figure.diagram[data-view="code"] > .diagram-canvas { display: none; }
+#preview figure.diagram[data-view="code"] > .diagram-source { padding-top: 40px; }
+#preview .diagram-error { margin: 0 0 8px; color: var(--danger); font-size: 13px; }
+.print-area figure.diagram { margin: 0 0 16px; text-align: center; break-inside: avoid; }
+.print-area .diagram-error { color: var(--danger); font-size: 13px; text-align: left; }

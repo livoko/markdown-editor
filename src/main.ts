@@ -23,6 +23,7 @@ import {
 import MarkdownIt from "markdown-it";
 import taskLists from "markdown-it-task-lists";
 import hljs from "highlight.js";
+import { enableDiagrams, renderDiagrams, staticDiagrams, DIAGRAM_EXPORT_CSS } from "./diagram";
 import githubLight from "highlight.js/styles/github.css?inline";
 import githubDark from "highlight.js/styles/github-dark.css?inline";
 
@@ -382,7 +383,7 @@ const md = new MarkdownIt({
     }
     return '<pre class="hljs"><code>' + escapeHtml(str) + "</code></pre>";
   },
-}).use(taskLists, { label: true }).use(enableTableBreaks);
+}).use(taskLists, { label: true }).use(enableTableBreaks).use(enableDiagrams);
 
 // ---------- CodeMirror 编辑器 ----------
 const themeCompartment = new Compartment();
@@ -702,6 +703,7 @@ function renderPreview() {
   formatTables(previewEl);
   buildOutline(t().outline, metadata);
   loadLocalImages(previewEl);
+  void renderDiagrams(previewEl, isDarkTheme, lang);
 }
 
 // ---------- 模式切换 ----------
@@ -1713,7 +1715,7 @@ input[type=checkbox]{ margin-right:.5em; }
 ul.contains-task-list { list-style:none; padding-left:.4em; }
 `;
 
-function buildStandaloneHtml(): string {
+async function buildStandaloneHtml(): Promise<string> {
   const title = fileDisplayName();
   return `<!doctype html>
 <html lang="${lang === "zh" ? "zh-CN" : "en"}">
@@ -1722,10 +1724,10 @@ function buildStandaloneHtml(): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
 <style>${EXPORT_CSS}
-${githubLight}</style>
+${githubLight}${DIAGRAM_EXPORT_CSS}</style>
 </head>
 <body>
-${md.render(getContent())}
+${await staticDiagrams(md.render(getContent()), lang)}
 </body>
 </html>`;
 }
@@ -1744,7 +1746,7 @@ async function exportHtml() {
   });
   if (!path) return;
   try {
-    await invoke("write_file", { path, contents: buildStandaloneHtml() });
+    await invoke("write_file", { path, contents: await buildStandaloneHtml() });
     showToast(t().exportedHtml.replace("{name}", baseName(path)), { action: revealAction(path) });
   } catch (e) {
     await showError("save", e);
@@ -1752,9 +1754,11 @@ async function exportHtml() {
 }
 
 // PDF：把渲染内容放进打印容器，用系统打印（对话框里选"存储为 PDF"）
-function exportPdf() {
+async function exportPdf() {
   closeExportMenu();
-  printArea.innerHTML = md.render(getContent());
+  const shown = Date.now(); // 先出提示，图画完再弹打印框，避免打出空白
+  showToast(IS_MAC ? t().pdfHintMac : t().pdfHintWin, { duration: 9000 });
+  printArea.innerHTML = await staticDiagrams(md.render(getContent()), lang);
   const prev = hljsStyle.textContent; // 打印时强制浅色代码高亮
   hljsStyle.textContent = githubLight;
   const restore = () => {
@@ -1762,9 +1766,8 @@ function exportPdf() {
     window.removeEventListener("afterprint", restore);
   };
   window.addEventListener("afterprint", restore);
-  // 系统打印框里不容易找到"存成 PDF"，先提示一句，稍等提示出现再弹打印框
-  showToast(IS_MAC ? t().pdfHintMac : t().pdfHintWin, { duration: 9000 });
-  window.setTimeout(() => window.print(), 400);
+  // 系统打印框里不容易找到"存成 PDF"，提示至少停留 0.4 秒再弹打印框
+  window.setTimeout(() => window.print(), Math.max(0, 400 - (Date.now() - shown)));
 }
 
 function toggleExportMenu(e: Event) {
@@ -1886,6 +1889,7 @@ function applyTheme(palette: Palette) {
   });
   hljsStyle.textContent = dark ? githubDark : githubLight;
   document.documentElement.dataset.theme = palette;
+  void renderDiagrams(previewEl, dark, lang);
   if (PLATFORM.includes("win")) {
     invoke("set_caption", { palette }).catch(error => console.warn("Window caption", error));
   }
