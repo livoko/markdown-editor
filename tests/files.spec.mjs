@@ -8,6 +8,10 @@ test("普通文件关闭时取消保留修改，保存后再关闭", async ({ pa
   await page.evaluate(() => window.desktop.close());
   await expect(page.locator(".cm-content")).toHaveText("新增原文");
   expect(await page.evaluate(() => window.desktop.calls.some(c => c.cmd === "plugin:window|destroy"))).toBe(false);
+  // 弹出未保存询问前先回执，原生端不会误判为页面卡死。
+  const calls = await page.evaluate(() => window.desktop.calls.map(c => c.cmd));
+  expect(calls.indexOf("close_ack")).toBeGreaterThan(-1);
+  expect(calls.indexOf("close_ack")).toBeLessThan(calls.lastIndexOf("plugin:dialog|message"));
   await page.evaluate(() => { window.desktop.answers.push("Yes"); return window.desktop.close(); });
   expect(await page.evaluate(() => window.desktop.files["/demo/notes.md"])).toBe("新增原文");
   expect(await page.evaluate(() => window.desktop.calls.at(-1).cmd)).toBe("plugin:window|destroy");

@@ -30,7 +30,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open, save, message } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { listen } from "@tauri-apps/api/event";
+import { fileRequests, startFileDelivery, type OpenRequest } from "./fileOpen";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
 // ---------- 应用状态 ----------
@@ -98,6 +98,10 @@ const I18N = {
     btnDiscard: "丢弃",
     errorTitle: "错误",
     openFail: "打开文件失败：",
+    listenerFail: "暂时无法接收双击打开的文件。请用 ⌘O 打开，或保存后重启应用。",
+    startupFail: "无法获取启动时选择的文件。请用 ⌘O 重新打开。",
+    pickerFail: "文件选择窗口未能打开。请重试，或将文件拖入编辑器。",
+    keptChanges: "已保留刚才的修改。请保存后再打开文件。",
     saveFail: "保存文件失败：",
     createFail: "新建文件失败：",
     mdFilter: "Markdown",
@@ -232,6 +236,10 @@ const I18N = {
     btnDiscard: "Discard",
     errorTitle: "Error",
     openFail: "Failed to open file: ",
+    listenerFail: "Double-click opening is unavailable. Use ⌘O or save and restart the app.",
+    startupFail: "Could not get the startup file. Use ⌘O to open it again.",
+    pickerFail: "The file picker could not open. Try again or drag the file into the editor.",
+    keptChanges: "Your latest edits were kept. Save them before reopening the file.",
     saveFail: "Failed to save file: ",
     createFail: "Failed to create file: ",
     mdFilter: "Markdown",
@@ -588,6 +596,11 @@ let lastSaveError = "";
 let lastSavedAt = 0; // 最近一次写入成功的时间
 let savedFlashUntil = 0; // 手动保存后短暂显示"已保存"
 let opening = false;
+const requests = fileRequests(value => {
+  if (opening === value) return;
+  opening = value;
+  renderSaveStatus();
+});
 
 function clockTime(ts: number): string {
   return new Date(ts).toLocaleTimeString(lang === "zh" ? "zh-CN" : "en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -723,16 +736,24 @@ function toggleMode() {
 
 // ---------- 未保存守卫 ----------
 // 返回 true 表示可以继续（已保存或选择不保存），false 表示取消
-async function guardUnsaved(): Promise<boolean> {
+async function guardUnsaved(current: OpenRequest = () => true): Promise<boolean> {
+  // 首次输入时可能还在生成自动保存文件。等路径确定后再选择保存方式。
+  if (materializing) await materializing;
+  while (autoSaving) await autoSaving;
+  if (!current()) return false;
   const s = t();
+  const doc = editor.state.doc;
+  const unchanged = () => current() && doc === editor.state.doc;
   if (isAutoFile) {
     await flushAutoSave();
+    if (!unchanged()) return false;
     if (!isDirty) return true;
     // 自动保存失败：不能悄悄停住，问用户怎么处理
     const res = await message(
       `${s.autoSaveLeavePrompt.replace("{name}", fileDisplayName())}\n${explainError(lastSaveError) ?? ""}\n\n${s.autoSaveLeaveHint}`,
       { title: s.statusFailed, kind: "warning", buttons: { yes: s.saveAs, no: s.btnDontSave, cancel: s.btnCancel } }
     );
+    if (!unchanged()) return false;
     if (res === s.saveAs || res === "Yes") {
       await saveFileAs();
       return !isDirty;
@@ -752,13 +773,14 @@ async function guardUnsaved(): Promise<boolean> {
       buttons: { yes: s.btnSave, no: s.btnDontSave, cancel: s.btnCancel },
     }
   );
+  if (!unchanged()) return false;
   if (result === s.btnSave || result === "Yes") {
     await saveFile();
     return !isDirty; // 保存对话框被取消或写入失败时，不继续
   }
   if (result === s.btnDontSave || result === "No") {
     if (!currentFilePath) await clearDraft(); // 主动放弃的草稿不再提示恢复
-    return true;
+    return unchanged();
   }
   return false;
 }
@@ -766,22 +788,29 @@ async function guardUnsaved(): Promise<boolean> {
 // ---------- 文件操作 ----------
 // 新建：直接在上一个文件所在的文件夹里建好"未命名_日期.md"，之后打字自动保存、按标题自动改名
 async function newFile() {
+  const current = requests.begin();
   // 当前就是刚新建、还没写字的文件：不再重复建，光标放回编辑区即可
   if (isAutoFile && currentFilePath && editor.state.doc.length === 0) {
     switchMode("edit");
     return;
   }
-  if (!(await guardUnsaved())) return;
+  if (!(await guardUnsaved(current)) || !current()) return;
+  const previous = editor.state.doc;
   const hadFile = !!currentFilePath; // 有当前文件时新文件就建在它旁边，位置不言自明
   const dir = defaultDir();
   let path: string;
   try {
     path = await invoke<string>("create_new_file", { dir, stem: untitledName() });
   } catch (e) {
-    await showError("create", e);
+    if (current()) await showError("create", e);
     return;
   }
-  await leaveAutoFile(path);
+  if (!current() || previous !== editor.state.doc) {
+    if (current()) showToast(t().keptChanges);
+    await invoke("remove_if_empty", { path }).catch(() => false);
+    return;
+  }
+  void leaveAutoFile(path);
   currentFilePath = path;
   isAutoFile = true;
   autoRename = true;
@@ -810,10 +839,14 @@ function defaultDir(): string | null {
 }
 
 // 启动时的空白文档开始打字：在默认文件夹里落盘成文件，之后和新建的文件一样自动保存
-let materializing = false;
-async function materializeUntitled() {
-  if (materializing || currentFilePath) return;
-  materializing = true;
+let materializing: Promise<void> | null = null;
+function materializeUntitled() {
+  if (currentFilePath) return;
+  materializing ??= createUntitled().finally(() => { materializing = null; });
+  return materializing;
+}
+
+async function createUntitled() {
   try {
     const stem = contentStem();
     const path = await invoke<string>("create_new_file", { dir: defaultDir(), stem });
@@ -829,8 +862,6 @@ async function materializeUntitled() {
     showNewFileLocation(path);
   } catch {
     scheduleDraftSave(); // 建不了文件（如非 Tauri 环境）就退回草稿暂存
-  } finally {
-    materializing = false;
   }
 }
 
@@ -923,25 +954,42 @@ async function flushAutoSave(): Promise<void> {
 }
 
 async function openFile() {
-  if (!(await guardUnsaved())) return;
-  const selected = await open({
-    multiple: false,
-    filters: [{ name: t().mdFilter, extensions: ["md", "markdown", "txt"] }],
-  });
-  if (typeof selected !== "string") return; // 用户取消
-  await loadPath(selected);
+  const current = requests.begin();
+  let selected;
+  try {
+    selected = await open({
+      multiple: false,
+      filters: [{ name: t().mdFilter, extensions: ["md", "markdown", "txt"] }],
+    });
+  } catch {
+    if (current()) showToast(t().pickerFail, { duration: 9000 });
+    return;
+  }
+  if (typeof selected === "string" && current()) await loadPath(selected, current);
 }
 
-async function loadPath(path: string, keepMode = false) {
-  // 超过 300ms 还没读完才显示"正在打开…"，免得一闪而过
-  const openTimer = window.setTimeout(() => {
-    opening = true;
-    renderSaveStatus();
-  }, 300);
+async function loadPath(path: string, current: OpenRequest, keepMode = false) {
+  if (!current()) return;
   try {
+    if (!(await guardUnsaved(current)) || !current()) return;
+    const previous = editor.state.doc;
+    requests.reading(current);
     const text = await invoke<string>("read_file", { path });
+    if (!current()) return;
+    requests.finish(current);
+    while (autoSaving) await autoSaving;
+    if (!current()) return;
+    if (previous !== editor.state.doc) {
+      // 读取期间可能又有输入。同一路径的旧结果也可能早于最近的保存。
+      if (path === currentFilePath) {
+        showToast(t().keptChanges);
+        return;
+      }
+      if (!(await guardUnsaved(current)) || !current() || path === currentFilePath) return;
+    }
+    // 最后一次校验与替换正文之间不让出执行权。只在后台清理已离开的空文件。
     if (!currentFilePath) cancelDraftSave(); // 离开未命名文档：停掉还没落盘的草稿写入
-    await leaveAutoFile(path);
+    void leaveAutoFile(path);
     currentFilePath = path;
     lastDir = dirOf(path);
     setContent(text);
@@ -949,18 +997,15 @@ async function loadPath(path: string, keepMode = false) {
     switchMode(keepMode ? mode : "read"); // 打开文件默认进入阅读模式；重新读取时保持当前模式
     addRecent(path);
   } catch (e) {
+    if (!current()) return;
     // 读取失败不从列表删除；确实不在了才标"找不到"（编码、权限问题不算），之后点它可以再找回
     if (recent.includes(path) && explainError(String(e)) === t().errNotFound) {
       missing.add(path);
       renderRecent();
     }
-    await showError("open", e);
+    await showError("open", e).catch(() => showToast(t().openFail + " " + t().hintOpen));
   } finally {
-    clearTimeout(openTimer);
-    if (opening) {
-      opening = false;
-      renderSaveStatus();
-    }
+    requests.finish(current);
   }
 }
 
@@ -1087,9 +1132,9 @@ async function loadDraft(): Promise<Draft | null> {
 }
 
 // 启动时有草稿就询问是否恢复；返回 true 表示已恢复
-async function offerDraftRestore(): Promise<boolean> {
+async function offerDraftRestore(current: OpenRequest): Promise<boolean> {
   const draft = await loadDraft();
-  if (!draft) return false;
+  if (!draft || !current() || isDirty || currentFilePath) return false;
   const s = t();
   const firstLine = /^\s{0,3}#{1,6}\s+(.+)$/m.exec(draft.content)?.[1]?.trim();
   const name = firstLine || `${s.untitled} ${draft.seq}`;
@@ -1104,6 +1149,7 @@ async function offerDraftRestore(): Promise<boolean> {
     kind: "info",
     buttons: { ok: s.btnRestore, cancel: s.btnDiscard },
   });
+  if (!current() || isDirty || currentFilePath) return false;
   if (result === s.btnRestore || result === "Ok") {
     untitledSeq = draft.seq || 1;
     currentFilePath = null;
@@ -1182,7 +1228,7 @@ async function refreshRecent() {
 }
 
 // 为失效路径找新位置：书签 → Spotlight 同名搜索（多个让用户选）→ 重新定位 / 移除。返回找到的新路径
-async function findMoved(path: string, status?: RecentStatus | null): Promise<string | null> {
+async function findMoved(path: string, status: RecentStatus, current: OpenRequest): Promise<string | null> {
   const s = t();
   // 书签以外找到的可能是另一个同名文件：当前文件有未保存修改时不切换当前路径
   const keepCurrent = path === currentFilePath && isDirty;
@@ -1200,12 +1246,13 @@ async function findMoved(path: string, status?: RecentStatus | null): Promise<st
   } catch {
     /* 非 Tauri 环境 */
   }
+  if (!current()) return null;
   hideToast();
   let found: string | null = null;
   // 只有一个结果也要用户确认：同名不等于同一个文件，直接采用可能把内容存进别人的文件
   if (candidates.length > 0) {
     found = await pickCandidate(candidates);
-    if (!found) return null; // 取消：保持"找不到"
+    if (!found || !current()) return null;
   }
   if (found) {
     replaceRecentPath(path, found, keepCurrent);
@@ -1224,13 +1271,14 @@ async function findMoved(path: string, status?: RecentStatus | null): Promise<st
       buttons: { yes: s.btnRelocate, no: s.btnRemoveRecent, cancel: s.btnCancel },
     }
   );
+  if (!current()) return null;
   if (result === s.btnRelocate || result === "Yes") {
     const selected = await open({
       multiple: false,
       defaultPath: lastDir ?? undefined,
       filters: [{ name: t().mdFilter, extensions: ["md", "markdown", "txt"] }],
     });
-    if (typeof selected !== "string") return null;
+    if (typeof selected !== "string" || !current()) return null;
     replaceRecentPath(path, selected, keepCurrent);
     if (keepCurrent) await warnDirtyKept();
     return selected;
@@ -1507,15 +1555,25 @@ function renderRecent() {
 
 // 从最近列表打开：先做未保存守卫，再加载
 async function openRecent(path: string) {
+  const current = requests.begin();
+  try {
+    await resolveAndOpen(path, current);
+  } catch {
+    if (current()) showToast(t().openFail + " " + t().hintOpen, { duration: 9000 });
+  }
+}
+
+async function resolveAndOpen(path: string, current: OpenRequest) {
   // 先确认文件还在原处；不在就找回（书签 → Spotlight → 重新定位），找不到则停下
   const [status] = (await resolvePaths([path])) ?? [];
+  if (!current()) return;
   if (status && (status.newPath || !status.exists)) {
     const wasCurrent = path === currentFilePath;
-    const found = await findMoved(path, status);
-    if (!found) return;
+    const found = await findMoved(path, status, current);
+    if (!found || !current()) return;
     if (wasCurrent) {
       // 当前路径已切到找到的文件（没有未保存修改时）才从磁盘重新读取；内容被保留、另存到别处时不动
-      if (currentFilePath === found && !isDirty) await loadPath(found, true);
+      if (currentFilePath === found && !isDirty) await loadPath(found, current, true);
       return;
     }
     path = found;
@@ -1524,11 +1582,10 @@ async function openRecent(path: string) {
   }
   if (path === currentFilePath) {
     // 再次点击当前文件：没有未保存修改时从磁盘重新读取（文件可能在外部被改过），保持当前模式
-    if (!isDirty) await loadPath(path, true);
+    if (!isDirty) await loadPath(path, current, true);
     return;
   }
-  if (!(await guardUnsaved())) return;
-  await loadPath(path);
+  await loadPath(path, current);
 }
 
 // ---------- 侧边栏收起/展开 ----------
@@ -2000,6 +2057,9 @@ window.addEventListener("keydown", (e) => {
 // 关闭窗口时提醒未保存
 appWindow
   ?.onCloseRequested(async (event) => {
+    // 先回执，原生端据此判断页面还活着；没收到回执才提示强制关闭。
+    invoke("close_ack").catch(() => {});
+    requests.begin(); // 关闭或取消关闭时，不再应用之前的读取结果。
     if (isAutoFile) {
       // 新建的文件：把最后几个字存好（存不进去会询问）；空文件清掉
       if (!(await guardUnsaved())) return event.preventDefault();
@@ -2011,24 +2071,20 @@ appWindow
   })
   .catch(() => {});
 
-// ---------- 文件关联：从 Finder 双击打开 ----------
-// 运行中被要求打开文件（app 已开着）；非 Tauri 环境 listen 会 reject，忽略即可
-listen<string>("open-file", async (e) => {
-  if (!e.payload) return;
-  await openRecent(e.payload); // 与点击最近列表同一套逻辑：有未保存修改时先询问
-}).catch(() => {});
-
-// 冷启动：取出启动时挂起的待打开文件
+// 关联打开与手动打开共用请求顺序。启动路径晚到时，不打断用户后来的选择。
 async function loadPendingFileOnStartup() {
-  const restored = await offerDraftRestore();
+  const current = requests.begin();
+  const delivery = startFileDelivery(openRecent, stage => {
+    showToast(stage === "listener" ? t().listenerFail : t().startupFail, { duration: 12000 });
+  });
   try {
-    const pending = await invoke<string | null>("take_pending_file");
-    if (!pending) return;
-    // 已恢复草稿时不顶掉它，把 Finder 要打开的文件放进最近列表，点一下即可打开
+    const restored = await offerDraftRestore(current);
+    const pending = await delivery;
+    if (!pending || !current()) return;
     if (restored) addRecent(pending);
-    else await loadPath(pending);
+    else await loadPath(pending, current);
   } catch {
-    /* 忽略：非 Tauri 环境或无待打开文件 */
+    if (current()) showToast(t().startupFail, { duration: 12000 });
   }
 }
 

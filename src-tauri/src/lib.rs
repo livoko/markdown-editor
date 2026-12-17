@@ -1,17 +1,15 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use tauri::{Emitter, Manager};
+use tauri::Manager;
 #[cfg(target_os = "macos")]
 use tauri::RunEvent;
 
 mod caption;
-
-/// 保存启动时待打开的文件路径（Finder 双击 → app 冷启动时，前端可能还没准备好接收事件）
-struct PendingFile(Mutex<Option<String>>);
+mod file_open;
+mod lifecycle;
 
 // 读取文件内容
-#[tauri::command]
+#[tauri::command(async)]
 fn read_file(path: String) -> Result<String, String> {
     fs::read_to_string(&path).map_err(|e| e.to_string())
 }
@@ -121,7 +119,7 @@ struct SnapshotInfo {
     preview: Option<String>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_history(app: tauri::AppHandle, path: String) -> Result<Vec<SnapshotInfo>, String> {
     let dir = history_dir(&app, &path).ok_or("无法定位配置目录")?;
     Ok(snapshot_stamps(&dir)?.into_iter().map(|ts| {
@@ -135,7 +133,7 @@ fn list_history(app: tauri::AppHandle, path: String) -> Result<Vec<SnapshotInfo>
     }).collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn read_history(app: tauri::AppHandle, path: String, ts: u64) -> Result<String, String> {
     let dir = history_dir(&app, &path).ok_or("无法定位配置目录")?;
     fs::read_to_string(dir.join(format!("{ts}.md"))).map_err(|e| e.to_string())
@@ -212,7 +210,7 @@ fn copy_image(doc_path: String, src: String) -> Result<String, String> {
 }
 
 // 读取本地图片的原始字节，供阅读模式显示（WebView 不能直接加载本地相对路径）
-#[tauri::command]
+#[tauri::command(async)]
 fn read_image(path: String) -> Result<tauri::ipc::Response, String> {
     let ext = Path::new(&path).extension().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
     if !image_ext_ok(&ext) {
@@ -222,7 +220,7 @@ fn read_image(path: String) -> Result<tauri::ipc::Response, String> {
 }
 
 // ---------- ⌘P 快速切换：列出文件夹里的 Markdown 文件（向下两层，最多 300 个） ----------
-#[tauri::command]
+#[tauri::command(async)]
 fn list_md_files(dir: String) -> Vec<String> {
     fn walk(dir: &Path, depth: u32, out: &mut Vec<String>) {
         if out.len() >= 300 {
@@ -255,12 +253,6 @@ fn list_md_files(dir: String) -> Vec<String> {
     let mut out = Vec::new();
     walk(Path::new(&dir), 2, &mut out);
     out
-}
-
-// 前端启动后调用，取出并清空待打开的文件路径
-#[tauri::command]
-fn take_pending_file(state: tauri::State<PendingFile>) -> Option<String> {
-    state.0.lock().unwrap().take()
 }
 
 // 最近打开列表存放路径：<app 配置目录>/recent.json
@@ -563,42 +555,37 @@ fn clear_draft(app: tauri::AppHandle) {
     }
 }
 
-// 启动参数里第一个存在的文件（跳过程序自身路径）
-#[cfg(not(target_os = "macos"))]
-fn file_arg(argv: &[String]) -> Option<String> {
-    argv.iter().skip(1).find(|a| !a.starts_with('-') && Path::new(a).is_file()).cloned()
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
 
     // Windows / Linux：双击 .md 打开时文件路径在启动参数里；App 已在运行则转给已有窗口
     #[cfg(not(target_os = "macos"))]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-        if let Some(path) = file_arg(&argv) {
-            let _ = app.emit("open-file", path);
-        }
-        if let Some(w) = app.get_webview_window("main") {
-            let _ = w.unminimize();
-            let _ = w.set_focus();
-        }
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+        lifecycle::reopen(app, file_open::file_arg(&argv, Path::new(&cwd)));
     }));
 
     #[cfg(not(target_os = "macos"))]
-    let initial_file = file_arg(&std::env::args().collect::<Vec<_>>());
+    let initial_file = file_open::file_arg(&std::env::args().collect::<Vec<_>>(), &std::env::current_dir().unwrap_or_default());
     #[cfg(target_os = "macos")]
     let initial_file: Option<String> = None;
 
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .manage(PendingFile(Mutex::new(initial_file)))
+        .manage(file_open::PendingFile::new(initial_file))
+        .manage(lifecycle::CloseWatch::default())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                lifecycle::on_close_requested(window);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             caption::set_caption,
             read_file,
             write_file,
-            take_pending_file,
+            file_open::take_pending_file,
+            lifecycle::close_ack,
             load_recent,
             save_recent,
             load_draft,
@@ -631,11 +618,7 @@ pub fn run() {
                     .map(|p| p.to_string_lossy().to_string())
                     .next()
                 {
-                    // 存为待打开路径（应对冷启动），同时立即发事件（应对运行中打开）
-                    if let Some(state) = app.try_state::<PendingFile>() {
-                        *state.0.lock().unwrap() = Some(path.clone());
-                    }
-                    let _ = app.emit("open-file", path);
+                    file_open::dispatch(app, path);
                 }
             }
         });

@@ -21,7 +21,9 @@ export const test = base.extend({
           async invoke(cmd, args = {}) {
             state.calls.push({ cmd, args });
             switch (cmd) {
-              case "plugin:event|listen": handlers[args.event] = callbacks[args.handler]; return args.handler;
+              case "plugin:event|listen":
+                if (options.listenerError && args.event === "open-file") throw new Error("listen failed");
+                handlers[args.event] = callbacks[args.handler]; return args.handler;
               case "plugin:window|set_title":
               case "set_caption":
               case "plugin:window|destroy":
@@ -33,9 +35,19 @@ export const test = base.extend({
               case "save_recent": state.recent = args.list; return;
               case "resolve_recent": return args.list.map(path => ({ path, exists: path in state.files }));
               case "load_draft": return null;
-              case "take_pending_file": return options.blank ? null : path;
+              case "take_pending_file":
+                if (options.pendingError) throw new Error("startup failed");
+                if (options.holdPending) await new Promise(done => state.resumeStartup = done);
+                return options.blank ? null : path;
+              case "plugin:dialog|open":
+                if (options.pickerError) throw new Error("file picker failed");
+                return state.selected ?? null;
               case "read_file": return state.files[args.path];
-              case "create_new_file": state.files["/demo/new.md"] = ""; return "/demo/new.md";
+              case "create_new_file": {
+                const next = options.useStem ? "/demo/" + args.stem + ".md" : "/demo/new.md";
+                state.files[next] = "";
+                return next;
+              }
               case "rename_file": {
                 const to = "/demo/" + args.stem + ".md";
                 state.files[to] = state.files[args.from];
@@ -49,13 +61,14 @@ export const test = base.extend({
               case "list_history": return [{ ts: 1700000000000, size: 2, preview: "旧稿" }];
               case "read_history": return "旧稿";
               case "save_image": return "assets/demo image.png";
+              case "close_ack": return;
               default: throw new Error("未模拟的 Tauri 命令 " + cmd);
             }
           },
         };
       }, { content, options });
       await page.goto("/");
-      await expect(page.locator(options.blank ? ".cm-content" : "#preview")).toBeVisible();
+      await expect(page.locator(options.blank || options.holdPending || options.pendingError ? ".cm-content" : "#preview")).toBeVisible();
     });
     expect(errors).toEqual([]);
   },
