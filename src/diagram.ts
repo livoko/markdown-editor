@@ -1,6 +1,7 @@
 // mermaid 图表：阅读模式画成图，可逐张切回代码；导出与打印嵌入静态 SVG。
 // mermaid 体积较大，只在文档里真有 ```mermaid 代码块时才加载。
 import type { MarkdownIt } from "markdown-it";
+import { TOOL_TEXT, toolButton, flash, copyPlain, copyPng, savePng, svgToPng, wrapCodeCopy } from "./blockTools";
 
 type Mermaid = typeof import("mermaid").default;
 type Lang = "zh" | "en";
@@ -35,7 +36,8 @@ function loadMermaid(): Promise<Mermaid> {
 }
 
 // 同一时间只跑一张图，避免主题初始化互相覆盖。
-function renderSvg(source: string, dark: boolean): Promise<string> {
+// plain：文字用 SVG 原生文本而不是 HTML，转 PNG 时画布才不会被浏览器判为不安全。
+function renderSvg(source: string, dark: boolean, plain = false): Promise<string> {
   const job = queue.then(async () => {
     const mermaid = await loadMermaid();
     mermaid.initialize({
@@ -43,6 +45,8 @@ function renderSvg(source: string, dark: boolean): Promise<string> {
       securityLevel: "strict",
       theme: dark ? "dark" : "default",
       fontFamily: getComputedStyle(document.body).fontFamily,
+      htmlLabels: !plain,
+      flowchart: { htmlLabels: !plain },
     });
     const id = "mermaid-" + ++seq;
     try {
@@ -77,14 +81,43 @@ function errorNote(lang: Lang, e: unknown): HTMLElement {
   return p;
 }
 
-function setView(figure: HTMLElement, view: "diagram" | "code") {
+function setView(figure: HTMLElement, view: "diagram" | "code", lang: Lang) {
   figure.dataset.view = view;
   figure.querySelectorAll<HTMLButtonElement>(".diagram-switch button").forEach(btn => {
     btn.setAttribute("aria-pressed", String(btn.dataset.view === view));
   });
+  const copy = figure.querySelector<HTMLButtonElement>(".diagram-copy");
+  if (copy && !copy.classList.contains("is-failed")) {
+    copy.textContent = copy.dataset.label = TOOL_TEXT[lang][view === "code" ? "copyCode" : "copyImage"];
+  }
 }
 
-function toolbar(figure: HTMLElement, lang: Lang): HTMLElement {
+const sourceOf = (figure: HTMLElement) => figure.querySelector(".diagram-source code")?.textContent ?? "";
+const pngOf = (figure: HTMLElement) => renderSvg(sourceOf(figure), false, true).then(svgToPng);
+
+// 右上角工具条：「图 / 代码」切换，复制（看图时复制图片，看代码时复制代码），存为 PNG。
+function tools(figure: HTMLElement, lang: Lang): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "diagram-tools";
+  const text = TOOL_TEXT[lang];
+  const copy = toolButton(text.copyCode, "diagram-action diagram-copy", async btn => {
+    if (figure.dataset.view !== "diagram") {
+      const ok = await copyPlain(sourceOf(figure));
+      return flash(btn, ok ? text.copied : text.copyFailed, ok);
+    }
+    const ok = await copyPng(pngOf(figure));
+    flash(btn, ok ? text.copied : text.imageFailed, ok);
+  });
+  const savePngBtn = toolButton(text.savePng, "diagram-action diagram-save", async btn => {
+    const figures = [...(figure.parentElement?.querySelectorAll("figure.diagram") ?? [])];
+    const ok = await savePng(pngOf(figure), lang, figures.indexOf(figure) + 1);
+    if (ok !== null) flash(btn, ok ? text.saved : text.saveFailed, ok);
+  });
+  box.append(switcher(figure, lang), copy, savePngBtn);
+  return box;
+}
+
+function switcher(figure: HTMLElement, lang: Lang): HTMLElement {
   const bar = document.createElement("div");
   bar.className = "diagram-switch";
   bar.setAttribute("role", "group");
@@ -94,7 +127,7 @@ function toolbar(figure: HTMLElement, lang: Lang): HTMLElement {
     btn.type = "button";
     btn.dataset.view = view;
     btn.textContent = TEXT[lang][view];
-    btn.addEventListener("click", () => setView(figure, view));
+    btn.addEventListener("click", () => setView(figure, view, lang));
     bar.appendChild(btn);
   }
   return bar;
@@ -104,8 +137,8 @@ function toolbar(figure: HTMLElement, lang: Lang): HTMLElement {
 export async function renderDiagrams(root: HTMLElement, dark: boolean, lang: Lang) {
   const figures = [...root.querySelectorAll<HTMLElement>("figure.diagram")];
   for (const figure of figures) {
-    const source = figure.querySelector(".diagram-source code")?.textContent ?? "";
     const view = figure.querySelector(".diagram-switch") ? (figure.dataset.view as "diagram" | "code") : "diagram";
+    const source = sourceOf(figure);
     let canvas: HTMLElement;
     try {
       const svg = svgElement(await renderSvg(source, dark));
@@ -115,14 +148,16 @@ export async function renderDiagrams(root: HTMLElement, dark: boolean, lang: Lan
       canvas.appendChild(svg);
     } catch (e) {
       if (!figure.isConnected) return;
-      figure.querySelectorAll(".diagram-switch, .diagram-canvas, .diagram-error").forEach(el => el.remove());
+      figure.querySelectorAll(".diagram-tools, .diagram-canvas, .diagram-error").forEach(el => el.remove());
       figure.prepend(errorNote(lang, e));
+      const pre = figure.querySelector<HTMLElement>(".diagram-source");
+      if (pre) wrapCodeCopy(pre, lang);
       figure.dataset.view = "error";
       continue;
     }
-    figure.querySelectorAll(".diagram-switch, .diagram-canvas, .diagram-error").forEach(el => el.remove());
-    figure.prepend(toolbar(figure, lang), canvas);
-    setView(figure, view);
+    figure.querySelectorAll(".diagram-tools, .diagram-canvas, .diagram-error").forEach(el => el.remove());
+    figure.prepend(tools(figure, lang), canvas);
+    setView(figure, view, lang);
   }
 }
 

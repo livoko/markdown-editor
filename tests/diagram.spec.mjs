@@ -33,11 +33,11 @@ test("mermaid 代码块画成图，可逐张切回代码，语法错误退回代
   await expect(good.locator(".diagram-source")).toBeHidden();
   await expect(page.locator("pre.hljs code.language-js, pre.hljs").last()).toContainText("const ok");
 
-  await good.getByRole("button", { name: "代码" }).click();
+  await good.getByRole("button", { name: "代码", exact: true }).click();
   await expect(good.locator(".diagram-source")).toContainText("stateDiagram-v2");
   await expect(good.locator(".diagram-canvas")).toBeHidden();
-  await expect(good.getByRole("button", { name: "代码" })).toHaveAttribute("aria-pressed", "true");
-  await good.getByRole("button", { name: "图" }).focus();
+  await expect(good.getByRole("button", { name: "代码", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await good.getByRole("button", { name: "图", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(good.locator(".diagram-canvas")).toBeVisible();
 
@@ -61,13 +61,13 @@ test("880 宽时长图在图内横向滚动，深色主题重画并保留切换�
   expect(sizes.page).toBeLessThanOrEqual(sizes.win);
 
   const lightFill = await good.locator("svg").evaluate(svg => svg.innerHTML.length);
-  await good.getByRole("button", { name: "代码" }).click();
+  await good.getByRole("button", { name: "代码", exact: true }).click();
   await page.click("#btn-export");
   await page.click("#theme-toggle");
   await page.click('[data-palette="dark"]');
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(good.getByRole("button", { name: "代码" })).toHaveAttribute("aria-pressed", "true");
-  await good.getByRole("button", { name: "图" }).click();
+  await expect(good.getByRole("button", { name: "代码", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await good.getByRole("button", { name: "图", exact: true }).click();
   await expect.poll(() => good.locator("svg").evaluate(svg => svg.innerHTML.length)).not.toBe(lightFill);
 });
 

@@ -195,6 +195,16 @@ fn save_image(doc_path: String, file_name: String, data_base64: String) -> Resul
     Ok(rel)
 }
 
+// 图表存为 PNG：写到用户在保存框里选的位置
+#[tauri::command]
+fn write_binary(path: String, data_base64: String) -> Result<(), String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data_base64.as_bytes())
+        .map_err(|e| e.to_string())?;
+    fs::write(&path, bytes).map_err(|e| e.to_string())
+}
+
 // 拖入的图片文件复制到文档旁 assets/（原文件不动），返回相对路径；非图片返回错误
 #[tauri::command]
 fn copy_image(doc_path: String, src: String) -> Result<String, String> {
@@ -584,6 +594,7 @@ pub fn run() {
             caption::set_caption,
             read_file,
             write_file,
+            write_binary,
             file_open::take_pending_file,
             lifecycle::close_ack,
             load_recent,
@@ -719,5 +730,13 @@ mod tests {
         let names: Vec<_> = out.iter().map(|p| Path::new(p).file_name().unwrap().to_string_lossy().to_string()).collect();
         assert!(names.contains(&"x.md".into()) && names.contains(&"y.md".into()) && names.contains(&"z.markdown".into()));
         assert!(!names.contains(&"deep.md".into()) && !names.contains(&"h.md".into()) && !names.contains(&"n.txt".into()));
+    }
+
+    #[test]
+    fn write_binary_decodes_base64_and_rejects_garbage() {
+        let path = tmp("png").join("diagram.png");
+        write_binary(path.to_string_lossy().to_string(), "iVBORw0K".into()).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a]);
+        assert!(write_binary(path.to_string_lossy().to_string(), "不是base64".into()).is_err());
     }
 }

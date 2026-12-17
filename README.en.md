@@ -20,7 +20,7 @@ A clean desktop Markdown editor for macOS and Windows with separate reading and 
 - **Reading / Editing** dual modes, toggle with `⌘E`; files open in reading mode by default
 - **Reading font size** — click − or + to change one step, or open Aa to pick a size (13, 14, 15.5, 17.5 or 20px) or reset to 15.5px. The app remembers one local preference across documents and restarts. Editing and exports keep their own formatting.
 - **Wide tables** — long descriptions get more room, short IDs stay together, and links wrap. Scroll within wide tables. Plain `<br>` tags in table cells create line breaks in reading mode.
-- **GFM rendering** plus `$math$`, footnotes and `> [!NOTE]` alerts; mermaid diagrams can switch to code one by one
+- **GFM rendering** plus `$math$`, footnotes and `> [!NOTE]` alerts; mermaid diagrams switch to code or copy as images; code blocks have a copy button
 - **Syntax-highlighted editor** (CodeMirror 6) with undo and find
 - **Toolbar** — New document, Open file and More stay available when you hide recent files (`⌘\`). The filename sits in the center. Save and Copy all appear to the left of the font controls. Hover or focus for tips.
 - **Document info** — Common YAML fields wrap individually above the outline. Collapse this section in Classic or open it on demand in Compact. Editing, saving and copying Markdown preserve the source.
@@ -43,7 +43,7 @@ On Windows use Ctrl for ⌘ and Shift for ⇧.
 | `⌘S` | Save |
 | `⌘⇧S` | Save As |
 | `⌘P` | Quick switch |
-| `⌘F` | Find in edit mode |
+| `⌘F` | Find (find only in reading mode) |
 | `⌘E` | Toggle reading / editing |
 | `⌘\` | Collapse / expand sidebar |
 

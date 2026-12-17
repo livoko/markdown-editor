@@ -5,6 +5,7 @@ import type { Token } from "markdown-it";
 import texmath from "markdown-it-texmath";
 import footnote from "markdown-it-footnote";
 import { enableDiagrams, renderDiagrams, staticDiagrams, DIAGRAM_EXPORT_CSS } from "./diagram";
+import { addCodeCopy } from "./blockTools";
 
 type Lang = "zh" | "en";
 type Katex = typeof import("katex").default;
@@ -132,6 +133,7 @@ export function enableExtras(md: MarkdownIt) {
 
 // 阅读视图：公式和图表各自异步替换，互不阻塞。
 export function renderExtras(root: HTMLElement, dark: boolean, lang: Lang) {
+  addCodeCopy(root, lang);
   void renderMath(root, "html");
   void renderDiagrams(root, dark, lang);
 }

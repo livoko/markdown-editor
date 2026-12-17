@@ -177,8 +177,11 @@
 
 /* mermaid 图表：右上角切换「图 / 代码」，图按原始宽度显示，放不下时在图内横向滚动 */
 #preview figure.diagram { position: relative; margin: 0 0 16px; }
-#preview .diagram-switch {
+#preview .diagram-tools {
   position: absolute; top: 8px; right: 8px; z-index: 1;
+  display: flex; gap: 4px; align-items: center;
+}
+#preview .diagram-switch {
   display: flex; gap: 0; padding: 0; border: 1px solid var(--border); border-radius: 6px;
   overflow: hidden; background: var(--btn-bg);
 }
@@ -221,3 +224,22 @@
 .markdown-body .markdown-alert-title + p { margin-top: 4px; }
 /* 写错的公式：KaTeX 默认暗红写在行内样式里，深色主题下看不清，改用主题的危险色 */
 .markdown-body .katex-error { color: var(--danger) !important; }
+
+/* 代码块与图表的复制、存为 PNG 按钮：悬停或键盘聚焦时出现，触屏和窄窗口常显 */
+#preview .code-block { position: relative; }
+#preview :is(.code-copy, .diagram-action) {
+  padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--btn-bg);
+  color: var(--text-muted); font: inherit; font-size: 12px; line-height: 16px; cursor: pointer;
+}
+#preview :is(.code-copy, .diagram-action):hover { background: var(--btn-hover); color: var(--text); }
+#preview :is(.code-copy, .diagram-action):focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+#preview :is(.code-copy, .diagram-action).is-failed { color: var(--danger); }
+#preview .code-copy { position: absolute; top: 8px; right: 8px; z-index: 1; opacity: 0; }
+#preview .code-block:is(:hover, :focus-within) .code-copy, #preview .code-copy.is-failed { opacity: 1; }
+@media (hover: none) { #preview .code-copy { opacity: 1; } }
+#preview figure.diagram[data-view="code"] .diagram-save { display: none; }
+
+/* 阅读模式查找：全部匹配浅色底，当前一处强调色底 */
+.read-find .find-row { gap: 4px; }
+::highlight(read-find) { background-color: color-mix(in srgb, var(--accent) 28%, transparent); }
+::highlight(read-find-current) { background-color: var(--accent); color: var(--btn-primary-text); }

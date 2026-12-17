@@ -24,6 +24,7 @@ import MarkdownIt from "markdown-it";
 import taskLists from "markdown-it-task-lists";
 import hljs from "highlight.js";
 import { enableExtras, renderExtras, staticExtras, EXTRAS_EXPORT_CSS } from "./extras";
+import { initReadFind } from "./readFind";
 import githubLight from "highlight.js/styles/github.css?inline";
 import githubDark from "highlight.js/styles/github-dark.css?inline";
 
@@ -672,6 +673,7 @@ function updateWindowTitle() {
 // ---------- 阅读预览 ----------
 const buildOutline = initOutline(previewEl, outlineEl);
 const readingSize = initReadingSize(previewEl, showToast);
+const readFind = initReadFind(previewEl, findPopup.parentElement!, () => lang);
 function documentHeader() {
   const doc = editor.state.doc;
   const end = frontMatterLines(n => n <= doc.lines ? doc.line(n).text : undefined);
@@ -704,6 +706,7 @@ function renderPreview() {
   buildOutline(t().outline, metadata);
   loadLocalImages(previewEl);
   renderExtras(previewEl, isDarkTheme, lang);
+  readFind.refresh();
 }
 
 // ---------- 模式切换 ----------
@@ -716,6 +719,7 @@ function switchMode(next: "edit" | "read") {
   readViewEl.classList.toggle("hidden", !isRead);
   editViewEl.classList.toggle("hidden", isRead);
   if (isRead) findPopup.classList.add("hidden"); // 阅读模式关闭查找弹窗
+  else readFind.close();
 
   // 新显示的面板淡入（重启动画：先移除再强制重排再加）
   const showEl = isRead ? readViewEl : editViewEl;
@@ -2049,6 +2053,9 @@ window.addEventListener("keydown", (e) => {
   } else if (k === "e") {
     e.preventDefault();
     toggleMode();
+  } else if (k === "f" && mode === "read") {
+    e.preventDefault();
+    readFind.open();
   } else if (k === "\\") {
     e.preventDefault();
     toggleSidebar();

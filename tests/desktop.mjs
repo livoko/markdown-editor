@@ -40,6 +40,7 @@ export const test = base.extend({
                 if (options.holdPending) await new Promise(done => state.resumeStartup = done);
                 return options.blank ? null : path;
               case "plugin:dialog|save": return state.savePath ?? null;
+              case "write_binary": state.files[args.path] = "base64:" + args.dataBase64.length; return;
               case "plugin:dialog|open":
                 if (options.pickerError) throw new Error("file picker failed");
                 return state.selected ?? null;
