@@ -33,6 +33,7 @@ import { open, save, message } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { fileRequests, startFileDelivery, type OpenRequest } from "./fileOpen";
+import { documentTarget, jumpToFragment, renderReading } from "./documentLinks";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
 // ---------- 应用状态 ----------
@@ -701,7 +702,7 @@ function renderPreview() {
     buildOutline(t().outline, metadata);
     return;
   }
-  previewEl.innerHTML = md.render(text, { reading: true, lang });
+  previewEl.innerHTML = renderReading(md, text, lang);
   formatTables(previewEl);
   buildOutline(t().outline, metadata);
   loadLocalImages(previewEl);
@@ -1002,6 +1003,7 @@ async function loadPath(path: string, current: OpenRequest, keepMode = false) {
     setDirty(false);
     switchMode(keepMode ? mode : "read"); // 打开文件默认进入阅读模式；重新读取时保持当前模式
     addRecent(path);
+    return true;
   } catch (e) {
     if (!current()) return;
     // 读取失败不从列表删除；确实不在了才标"找不到"（编码、权限问题不算），之后点它可以再找回
@@ -2099,15 +2101,27 @@ async function loadPendingFileOnStartup() {
   }
 }
 
-// 阅读模式点击外部链接：用系统浏览器打开，避免 webview 被导航走导致回不到 app
-previewEl.addEventListener("click", (e) => {
+// 本地文档与双击打开共用切换保护。外部链接仍交给系统浏览器。
+previewEl.addEventListener("click", async (e) => {
   const anchor = (e.target as HTMLElement).closest("a");
   if (!anchor) return;
   e.preventDefault(); // 阻止 webview 自身跳转
   const href = anchor.getAttribute("href");
-  // 脚注编号与返回箭头：在正文内跳转
-  if (href?.startsWith("#")) return previewEl.querySelector(`[id="${CSS.escape(href.slice(1))}"]`)?.scrollIntoView({ block: "center" });
-  if (!href || !/^(https?:|mailto:)/i.test(href)) return;
+  if (!href) return;
+  if (!/^(https?:|mailto:)/i.test(href)) {
+    const target = documentTarget(href, currentFilePath);
+    if (!target) return;
+    if (target === "invalid") return showToast(lang === "zh" ? "链接格式有误，请检查路径。" : "Invalid link. Check the path.");
+    if (target === "needsPath") return showToast(lang === "zh" ? "请先保存当前文档，再打开相对链接。" : "Save this document before opening a relative link.");
+    const current = requests.begin();
+    const same = target.path === currentFilePath || (PLATFORM.includes("win") &&
+      target.path.toLowerCase() === currentFilePath?.replace(/\//g, "\\").toLowerCase());
+    if (target.path && !same && !(await loadPath(target.path, current))) return;
+    if (current() && !jumpToFragment(previewEl, target.fragment)) {
+      showToast(lang === "zh" ? "未找到章节「" + target.fragment + "」" : "Section not found — " + target.fragment);
+    }
+    return;
+  }
   try {
     openUrl(href).catch(() => window.open(href, "_blank", "noopener"));
   } catch {

@@ -27,6 +27,7 @@ A clean desktop Markdown editor for macOS and Windows with separate reading and 
 - **Recent files** — Remove one entry with × or choose Manage to clear the list after confirmation. Both actions support Undo and keep files on disk.
 - **Reading layout** — Use Aa to switch between Classic and Compact. Compact puts the outline above the text. The app remembers your choice. The outline skips a single leading H1 and highlights the current section.
 - **Opening files** — The latest open request wins. Edits made while waiting are protected before switching. If double-click fails, use ⌘O (Ctrl+O on Windows). Only the ten most recent paths are listed.
+- **Document links** — Click a local `.md` or `.markdown` link in reading mode to open it in the same window. Relative paths start at the current document’s folder. Add a heading fragment such as `#install-guide` to jump to a section.
 - **Export to HTML / PDF** (HTML is a self-contained styled file; PDF via system print)
 - **More (…) → Color theme** — Choose Neutral gray, Blue and white, Warm paper or Dark, or follow the system by default. The app remembers your choice independently of reading size and layout.
 - Automatic naming and saving for new documents, manual saving for existing files, Save As and version history. Restore is enabled only after the selected version loads. A failed backup stops the restore. You can undo a restore in edit mode.
