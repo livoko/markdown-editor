@@ -9,6 +9,40 @@
   --row-active: color-mix(in srgb, var(--text) 6%, var(--bg-chrome));
 }
 .content { min-height: 0; }
+.link-navigation:not([hidden]) {
+  display: flex;
+  align-items: center;
+  margin-right: auto;
+  min-width: 0;
+  max-width: 55%;
+  gap: var(--tool-space);
+}
+.link-navigation button:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: var(--bar-step);
+  min-width: 0;
+  height: var(--remove-size);
+  padding: 0 var(--tool-space);
+  border: 0;
+  border-radius: var(--bar-radius);
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.link-navigation span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.link-navigation svg {
+  flex: none;
+  width: var(--bar-text);
+  height: var(--bar-text);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.link-navigation button:hover { color: var(--text); background: var(--btn-hover); }
 .content .outline {
   flex-shrink: 0;
   min-height: 0;

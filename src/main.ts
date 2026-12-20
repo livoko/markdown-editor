@@ -34,6 +34,7 @@ import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { fileRequests, startFileDelivery, type OpenRequest } from "./fileOpen";
 import { documentTarget, jumpToFragment, renderReading } from "./documentLinks";
+import { initLinkNavigation } from "./linkNavigation";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
 // ---------- 应用状态 ----------
@@ -673,6 +674,8 @@ function updateWindowTitle() {
 
 // ---------- 阅读预览 ----------
 const buildOutline = initOutline(previewEl, outlineEl);
+const navigation = initLinkNavigation(previewEl, IS_MAC, requests.begin,
+  (path, request, done) => loadPath(path, request, false, done));
 const readingSize = initReadingSize(previewEl, showToast);
 const readFind = initReadFind(previewEl, findPopup.parentElement!, () => lang);
 function documentHeader() {
@@ -712,6 +715,7 @@ function renderPreview() {
 
 // ---------- 模式切换 ----------
 function switchMode(next: "edit" | "read") {
+  if (mode === "read" && next === "edit") navigation.remember();
   mode = next;
   const isRead = next === "read";
   if (isRead) renderPreview();
@@ -828,6 +832,7 @@ async function newFile() {
   setDirty(false);
   addRecent(path); // 新文件出现在左侧列表顶部并高亮
   switchMode("edit"); // 进入编辑模式并把光标放进编辑区
+  navigation.clear();
   if (!hadFile) showNewFileLocation(path);
 }
 
@@ -975,7 +980,7 @@ async function openFile() {
   if (typeof selected === "string" && current()) await loadPath(selected, current);
 }
 
-async function loadPath(path: string, current: OpenRequest, keepMode = false) {
+async function loadPath(path: string, current: OpenRequest, keepMode = false, onLink?: (from: string | null) => void) {
   if (!current()) return;
   try {
     if (!(await guardUnsaved(current)) || !current()) return;
@@ -996,6 +1001,7 @@ async function loadPath(path: string, current: OpenRequest, keepMode = false) {
     }
     // 最后一次校验与替换正文之间不让出执行权。只在后台清理已离开的空文件。
     if (!currentFilePath) cancelDraftSave(); // 离开未命名文档：停掉还没落盘的草稿写入
+    const from = currentFilePath;
     void leaveAutoFile(path);
     currentFilePath = path;
     lastDir = dirOf(path);
@@ -1003,6 +1009,8 @@ async function loadPath(path: string, current: OpenRequest, keepMode = false) {
     setDirty(false);
     switchMode(keepMode ? mode : "read"); // 打开文件默认进入阅读模式；重新读取时保持当前模式
     addRecent(path);
+    if (onLink) onLink(from);
+    else if (from !== path) navigation.clear();
     return true;
   } catch (e) {
     if (!current()) return;
@@ -1197,6 +1205,7 @@ async function resolvePaths(list: string[]): Promise<RecentStatus[] | null> {
 // 把列表里的旧路径换成新路径；当前打开的就是它时一并更新，避免自动保存在旧位置重新建出文件。
 // keepCurrent：找到的不一定是同一个文件（搜索/手动定位）且当前有未保存修改时，不切换当前路径，免得把内容写进别的文件
 function replaceRecentPath(from: string, to: string, keepCurrent = false) {
+  navigation.rename(from, to);
   invoke("move_history", { from, to }).catch(() => {}); // 历史版本跟着文件走
   recent = recent.filter((p) => p !== to).map((p) => (p === from ? to : p));
   missing.delete(from);
@@ -1861,6 +1870,7 @@ function applyLang() {
   copyBtn.setAttribute("aria-label", s.copyAll);
   copyBtn.dataset.tip = copyBtn.classList.contains("copied") ? s.copied : s.copyAll;
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  navigation.render();
   // 依赖语言的动态区一并刷新
   setSidebarCollapsed(appEl.classList.contains("sidebar-collapsed")); // 刷新收起按钮 title
   updateWindowTitle();
@@ -2116,7 +2126,7 @@ previewEl.addEventListener("click", async (e) => {
     const current = requests.begin();
     const same = target.path === currentFilePath || (PLATFORM.includes("win") &&
       target.path.toLowerCase() === currentFilePath?.replace(/\//g, "\\").toLowerCase());
-    if (target.path && !same && !(await loadPath(target.path, current))) return;
+    if (target.path && !same && !(await navigation.follow(anchor, target.path, current))) return;
     if (current() && !jumpToFragment(previewEl, target.fragment)) {
       showToast(lang === "zh" ? "未找到章节「" + target.fragment + "」" : "Section not found — " + target.fragment);
     }

@@ -35,7 +35,7 @@ A clean desktop Markdown editor for macOS and Windows with separate reading and 
 
 ## Shortcuts
 
-On Windows use Ctrl for ⌘ and Shift for ⇧.
+On Windows use Ctrl for ⌘ and Shift for ⇧ unless noted. After following a document link, use the status bar, mouse side buttons or shortcuts to go back and forward with reading positions. Opening a different file manually or creating a file resets this session history.
 
 | Shortcut | Action |
 | --- | --- |
@@ -44,6 +44,7 @@ On Windows use Ctrl for ⌘ and Shift for ⇧.
 | `⌘S` | Save |
 | `⌘⇧S` | Save As |
 | `⌘P` | Quick switch |
+| `⌘[` / `⌘]` | Back / Forward (Windows Alt+← / Alt+→) |
 | `⌘F` | Find (find only in reading mode) |
 | `⌘E` | Toggle reading / editing |
 | `⌘\` | Collapse / expand sidebar |
