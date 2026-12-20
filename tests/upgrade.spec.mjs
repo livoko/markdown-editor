@@ -25,22 +25,30 @@ test("冲突取消与另存为保留磁盘新版及当前改稿", async ({ page,
   await page.click("#btn-save");
   await expect(page.locator("#btn-save")).toHaveClass(/is-dirty/);
   expect(await page.evaluate(path => window.desktop.files[path], main)).toBe("外部");
-  expect(await page.evaluate(() => window.desktop.calls.find(c => c.cmd === "plugin:dialog|message").args.message)).toContain("停止保存");
-  await page.evaluate(() => { desktop.answers.push("Yes"); desktop.savePath = "/demo/副本.md"; });
+  const view = page.locator(".conflict-view");
+  await expect(view).toContainText("停止保存");
+  await expect(view.locator(".conflict-line.disk")).toHaveText("− 外部");
+  await expect(view.locator(".conflict-line.mine")).toHaveText("+ 本地原稿");
+  await view.getByRole("button", { name: "取消" }).click();
+  await expect(view).toHaveCount(0);
+  await page.evaluate(() => { desktop.savePath = "/demo/副本.md"; });
   await page.click("#btn-save");
+  await page.locator(".conflict-view").getByRole("button", { name: "把我的改稿另存为…" }).click();
   await expect(page.locator("#filename")).toHaveText("副本.md");
   expect(await page.evaluate(() => desktop.files)).toEqual({ [main]: "外部", "/demo/副本.md": "本地原稿" });
 });
 
-test("外部变更重新读取需二次确认，读取成功才清除修改，后续可以正常保存", async ({ page, openDocument }) => {
+test("外部变更先对照差异，选择放弃改稿才载入新版，后续可以正常保存", async ({ page, openDocument }) => {
   await openDocument("原稿");
   await page.click("#mode-edit");
   await page.keyboard.insertText("本地");
-  await page.evaluate(path => { desktop.files[path] = "新版"; desktop.answers.push("No", "Cancel"); }, main);
+  await page.evaluate(path => { desktop.files[path] = "新版"; }, main);
   await page.click("#btn-save");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".conflict-view")).toHaveCount(0);
   await expect(page.locator(".cm-content")).toHaveText("本地原稿");
-  await page.evaluate(() => desktop.answers.push("No", "Ok"));
   await page.click("#btn-save");
+  await page.locator(".conflict-view").getByRole("button", { name: /放弃我的改稿/ }).click();
   await expect(page.locator(".cm-content")).toHaveText("新版");
   await expect(page.locator("#btn-save")).not.toHaveClass(/is-dirty/);
   await page.keyboard.insertText("再次编辑");
@@ -52,11 +60,15 @@ test("删除与外部改写不能在关窗或自动改名时被覆盖", async ({
   await openDocument("原稿");
   await page.click("#mode-edit");
   await page.keyboard.insertText("编辑");
-  await page.evaluate(async path => {
+  await page.evaluate(path => {
     delete desktop.files[path];
-    desktop.answers.push("Yes", "Cancel");
-    await desktop.close();
+    desktop.answers.push("Yes");
+    void desktop.close();
   }, main);
+  const gone = page.locator(".conflict-view");
+  await expect(gone).toContainText("找不到这个文件");
+  await expect(gone.getByRole("button", { name: /放弃我的改稿/ })).toHaveCount(0);
+  await gone.getByRole("button", { name: "取消" }).click();
   expect(await page.evaluate(path => path in desktop.files, main)).toBe(false);
   expect(await page.evaluate(() => desktop.calls.some(c => c.cmd === "plugin:window|destroy"))).toBe(false);
   await page.evaluate(() => desktop.answers.push("No"));
@@ -212,17 +224,18 @@ test("复制单张表保留空列、编号及单元格换行，不写入文件",
   expect(await page.evaluate(() => desktop.calls.filter(c => c.cmd === "write_file"))).toHaveLength(0);
 });
 
-test("删除原文件后重新读取失败，改稿仍在，另存可以恢复", async ({ page, openDocument }) => {
+test("删除原文件后不能载入外部版本，改稿仍在，另存可以恢复", async ({ page, openDocument }) => {
   await openDocument("原文");
   await page.click("#mode-edit");
   await page.keyboard.insertText("修改");
-  await page.evaluate(path => { delete desktop.files[path]; desktop.answers.push("No", "Ok"); }, main);
+  await page.evaluate(path => { delete desktop.files[path]; }, main);
   await page.click("#btn-save");
-  await expect.poll(() => page.evaluate(() => desktop.calls.filter(c => c.cmd === "plugin:dialog|message").length)).toBe(3);
+  await page.locator(".conflict-view").getByRole("button", { name: "取消" }).click();
   await expect(page.locator(".cm-content")).toHaveText("修改原文");
   await expect(page.locator("#btn-save")).toHaveClass(/is-dirty/);
-  await page.evaluate(() => { desktop.savePath = "/demo/new-file.md"; desktop.answers.push("Yes"); });
+  await page.evaluate(() => { desktop.savePath = "/demo/new-file.md"; });
   await page.click("#btn-save");
+  await page.locator(".conflict-view").getByRole("button", { name: "把我的改稿另存为…" }).click();
   await expect(page.locator("#filename")).toHaveText("new-file.md");
   expect(await page.evaluate(() => desktop.files)).toEqual({ "/demo/new-file.md": "修改原文" });
 });

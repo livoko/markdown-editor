@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { EditorView } from "@codemirror/view";
 import type { MarkdownIt } from "markdown-it";
 import { capture, restore, type Position } from "./linkNavigation";
@@ -9,12 +10,38 @@ function stored(key: string): unknown[] {
   } catch { return []; }
 }
 
-export function initPins(notify: (message: string) => void) {
+// 应用配置目录为准，WebView 存储只作启动前的缓存和浏览器预览的回退。
+// 原生端还没有文件时，把旧版存在 WebView 里的内容迁移过去。
+function nativeStore(key: string, local: string, apply: (value: unknown) => void, current: () => unknown) {
+  let touched = false;
+  async function save(value: unknown) {
+    let cached = true;
+    try { localStorage.setItem(local, JSON.stringify(value)); } catch { cached = false; }
+    try {
+      await invoke("save_library", { key, value });
+      return true;
+    } catch { return cached; }
+  }
+  invoke<unknown>("load_library", { key }).then(value => {
+    if (touched) return;
+    if (value === null) void save(current());
+    else apply(value);
+  }, () => {});
+  return (value: unknown) => { touched = true; return save(value); };
+}
+
+export function initPins(notify: (message: string) => void, changed: () => void) {
   const key = "pinnedFiles";
-  const paths = new Set(stored(key).filter((p): p is string => typeof p === "string" && !!p));
-  function save() {
-    try { localStorage.setItem(key, JSON.stringify([...paths])); }
-    catch {
+  const valid = (list: unknown[]) => list.filter((p): p is string => typeof p === "string" && !!p);
+  const paths = new Set(valid(stored(key)));
+  const write = nativeStore("pinned", key, value => {
+    if (!Array.isArray(value)) return;
+    paths.clear();
+    for (const path of valid(value)) paths.add(path);
+    changed();
+  }, () => [...paths]);
+  async function save() {
+    if (!await write([...paths])) {
       notify(document.documentElement.lang.startsWith("zh") ? "置顶仅在本次使用中有效" : "Pins saved for this session only");
     }
   }
@@ -48,18 +75,27 @@ export function readingProgress(
 ) {
   const key = "readingPositions";
   const positions = new Map<string, Position>();
-  for (const pair of stored(key)) {
-    if (!Array.isArray(pair)) continue;
-    const [file, pos] = pair;
-    if (typeof file === "string" && pos && [pos.scroll, pos.index, pos.offset, pos.left].every(Number.isFinite)) {
-      positions.set(file, { scroll: pos.scroll, index: pos.index, offset: pos.offset, left: pos.left });
+  function load(list: unknown[]) {
+    positions.clear();
+    for (const pair of list) {
+      if (!Array.isArray(pair)) continue;
+      const [file, pos] = pair;
+      if (typeof file === "string" && pos && [pos.scroll, pos.index, pos.offset, pos.left].every(Number.isFinite)) {
+        positions.set(file, { scroll: pos.scroll, index: pos.index, offset: pos.offset, left: pos.left });
+      }
     }
   }
+  load(stored(key));
+  // 配置读到时文档可能已打开：还停在顶部就补一次续读。
+  const write = nativeStore("positions", key, value => {
+    if (!Array.isArray(value)) return;
+    load(value);
+    const file = path(), position = file ? positions.get(file) : undefined;
+    if (position && preview.clientHeight && preview.scrollTop < 1) restore(preview, position);
+  }, () => [...positions]);
   let timer: number | undefined;
   let paused = false;
-  function persist() {
-    try { localStorage.setItem(key, JSON.stringify([...positions].slice(-50))); } catch { /* 本次会话仍可用 */ }
-  }
+  function persist() { void write([...positions].slice(-50)); }
   function remember() {
     clearTimeout(timer);
     const file = path();

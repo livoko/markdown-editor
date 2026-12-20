@@ -1,0 +1,47 @@
+.conflict-view {
+  width: min(720px, 92vw);
+  max-height: 86vh;
+  margin: auto;
+  padding: var(--reading-inset);
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--bar-radius);
+  box-shadow: var(--bar-tip-shadow);
+  font-size: var(--bar-text);
+}
+.conflict-view[open] { display: flex; flex-direction: column; gap: var(--bar-step); }
+.conflict-view::backdrop { background: color-mix(in srgb, var(--text) 18%, transparent); }
+.conflict-view h2 { font-size: var(--reading-sign); margin: 0 0 var(--bar-step); }
+.conflict-view p { margin: 0; line-height: 1.6; }
+.conflict-path { color: var(--text-muted); font-size: var(--bar-small); overflow-wrap: anywhere; }
+.conflict-legend { display: flex; gap: var(--bar-gap); margin-top: var(--bar-step); font-size: var(--bar-small); }
+.conflict-legend .disk { color: var(--danger); }
+.conflict-legend .mine { color: var(--ok); }
+.conflict-diff {
+  flex: 1;
+  min-height: 120px;
+  overflow: auto;
+  padding: var(--bar-step) 0;
+  border: 1px solid var(--border);
+  border-radius: var(--bar-radius);
+  background: var(--code-bg);
+  font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.conflict-line { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 var(--bar-gap); }
+.conflict-line.disk { background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.conflict-line.mine { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.conflict-fold { padding: 0 var(--bar-gap); color: var(--text-muted); font-style: italic; }
+.conflict-view footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--bar-gap); margin-top: var(--bar-gap); }
+.conflict-view footer button {
+  min-height: var(--bar-button);
+  padding: 0 var(--bar-gap);
+  border: 1px solid var(--border);
+  border-radius: var(--bar-radius);
+  background: var(--btn-bg);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.conflict-view footer button:hover { background: var(--btn-hover); }
+.conflict-view footer button.primary { background: var(--btn-primary-bg); color: var(--btn-primary-text); border-color: transparent; }

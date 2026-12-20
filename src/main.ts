@@ -1,6 +1,6 @@
 import { initPins, readingProgress, sourceLines } from "./library";
 import { initTools, tableActions, toggleFormat } from "./editorTools";
-import { conflictChoice, conflictText, isConflict, writeDocument } from "./saveGuard";
+import { conflictChoice, conflictText, isConflict, readDisk, writeDocument } from "./saveGuard";
 import { openQuickSwitch } from "./quickSwitch";
 import { showHistoryDialog, type SnapshotInfo } from "./history";
 import { copyDocument } from "./clipboard";
@@ -655,7 +655,7 @@ async function resolveConflict() {
   const path = currentFilePath;
   if (!path) return;
   const doc = editor.state.doc;
-  const answer = await conflictChoice(path);
+  const answer = await conflictChoice(path, getContent());
   if (currentFilePath !== path || editor.state.doc !== doc) return;
   if (answer === "copy") await saveFileAs();
   if (answer === "reload") await loadPath(path, requests.begin(), true, undefined, true);
@@ -692,7 +692,10 @@ function updateWindowTitle() {
 }
 
 // ---------- 阅读预览 ----------
-const pins = initPins(message => showToast(message));
+const pins = initPins(message => showToast(message), () => {
+  recent = recent.filter(p => !pins.has(p));
+  renderRecent();
+});
 const progress = readingProgress(previewEl, editor, () => currentFilePath, () => documentHeader().start);
 const buildOutline = initOutline(previewEl, outlineEl);
 const navigation = initLinkNavigation(previewEl, IS_MAC, requests.begin,
@@ -2265,7 +2268,31 @@ window.addEventListener("focus", () => {
   if (now - lastFocusCheck < 2000) return;
   lastFocusCheck = now;
   refreshRecent();
+  void checkDisk();
 });
+
+// 切回窗口时核对当前文档：没改过就载入外部版本并留在原处，有改稿就立即提示冲突，不等到保存才发现。
+let diskNotice = "";
+async function checkDisk() {
+  const path = currentFilePath, base = diskText, doc = editor.state.doc;
+  if (!path || autoSaving || opening) return;
+  const disk = await readDisk(path);
+  if (disk === undefined || disk === base || currentFilePath !== path || diskText !== base || editor.state.doc !== doc) return;
+  if (!isDirty && autoSaveTimer === undefined) {
+    if (disk === null) return; // 文件不在了由最近列表标出，等真正保存时再处理
+    const line = mode === "edit" ? progress.editLine() : 0;
+    if (!(await loadPath(path, requests.begin(), true, undefined, true))) return;
+    if (line) progress.showSource(line);
+    return showToast(lang === "zh" ? "已载入外部修改" : "Loaded external changes");
+  }
+  if (diskNotice === path + "\0" + disk) return; // 同一次外部修改只提醒一次
+  diskNotice = path + "\0" + disk;
+  cancelAutoSave();
+  lastSaveError = "EXTERNAL_CHANGE";
+  saveFailed = true;
+  renderSaveStatus();
+  showToast(conflictText(), { action: { label: t().btnView, run: showSaveFailDialog } });
+}
 
 
 // =====================================================================

@@ -6,6 +6,7 @@ use tauri::RunEvent;
 
 mod caption;
 mod file_open;
+mod library_store;
 mod lifecycle;
 mod save_guard;
 
@@ -602,6 +603,8 @@ pub fn run() {
             lifecycle::close_ack,
             load_recent,
             save_recent,
+            library_store::load_library,
+            library_store::save_library,
             load_draft,
             save_draft,
             clear_draft,

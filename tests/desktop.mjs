@@ -35,6 +35,9 @@ export const test = base.extend({
               case "save_recent": state.recent = args.list; return;
               case "resolve_recent": return args.list.map(path => ({ path, exists: path in state.files }));
               case "load_draft": return null;
+              // 用 sessionStorage 模拟应用配置目录，刷新页面后仍在，清 localStorage 不影响
+              case "load_library": return JSON.parse(sessionStorage.getItem("library:" + args.key) ?? "null");
+              case "save_library": sessionStorage.setItem("library:" + args.key, JSON.stringify(args.value)); return;
               case "take_pending_file":
                 if (options.pendingError) throw new Error("startup failed");
                 if (options.holdPending) await new Promise(done => state.resumeStartup = done);
