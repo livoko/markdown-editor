@@ -7,6 +7,7 @@ use tauri::RunEvent;
 mod caption;
 mod file_open;
 mod lifecycle;
+mod save_guard;
 
 // 读取文件内容
 #[tauri::command(async)]
@@ -16,8 +17,8 @@ fn read_file(path: String) -> Result<String, String> {
 
 // 写入文件内容；Markdown 文件写入成功后顺带留一份历史快照（manual=true 表示 ⌘S 手动保存，必定留一份）
 #[tauri::command]
-fn write_file(app: tauri::AppHandle, path: String, contents: String, manual: Option<bool>) -> Result<(), String> {
-    fs::write(&path, &contents).map_err(|e| e.to_string())?;
+fn write_file(app: tauri::AppHandle, path: String, contents: String, manual: Option<bool>, expected: Option<String>) -> Result<(), String> {
+    save_guard::write(Path::new(&path), &contents, expected.as_deref())?;
     if is_markdown(&path) {
         let _ = take_snapshot(&app, &path, &contents, manual.unwrap_or(false));
     }
@@ -281,14 +282,15 @@ fn load_recent(app: tauri::AppHandle) -> Vec<String> {
 
 // 保存最近打开列表
 #[tauri::command]
-fn save_recent(app: tauri::AppHandle, list: Vec<String>) -> Result<(), String> {
+fn save_recent(app: tauri::AppHandle, mut list: Vec<String>, pinned: Option<Vec<String>>) -> Result<(), String> {
     let path = recent_path(&app).ok_or("无法定位配置目录")?;
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let json = serde_json::to_string(&list).map_err(|e| e.to_string())?;
     fs::write(&path, json).map_err(|e| e.to_string())?;
-    sync_bookmarks(&app, &list); // 同步书签，供文件移动后找回
+    list.extend(pinned.unwrap_or_default());
+    sync_bookmarks(&app, &list); // 置顶项不占最近记录的名额，仍保留移动找回书签
     Ok(())
 }
 
@@ -346,8 +348,9 @@ fn create_new_file(app: tauri::AppHandle, dir: Option<String>, stem: String) -> 
 
 // 自动改名：在原目录里改成 stem.md（重名则加 _2…），不覆盖已有文件，返回新路径
 #[tauri::command]
-fn rename_file(from: String, stem: String) -> Result<String, String> {
+fn rename_file(from: String, stem: String, expected: String) -> Result<String, String> {
     let from_p = PathBuf::from(&from);
+    save_guard::verify(&from_p, &expected)?;
     let dir = from_p.parent().ok_or("无效路径")?;
     let to = unique_md_path(dir, &stem, Some(&from_p));
     if to == from_p {
@@ -646,14 +649,14 @@ mod case_rename_tests {
         fs::create_dir_all(&dir).unwrap();
         let from = dir.join("Readme.md");
         fs::write(&from, "x").unwrap();
-        let to = rename_file(from.to_string_lossy().to_string(), "README".into()).unwrap();
+        let to = rename_file(from.to_string_lossy().to_string(), "README".into(), "x".into()).unwrap();
         assert!(to.ends_with("README.md"), "got {to}");
         let names: Vec<String> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
         assert_eq!(names, vec!["README.md".to_string()]);
         // 另一个文件真的同名时仍然加后缀，不覆盖
         let other = dir.join("b.md");
         fs::write(&other, "y").unwrap();
-        let to2 = rename_file(other.to_string_lossy().to_string(), "readme".into()).unwrap();
+        let to2 = rename_file(other.to_string_lossy().to_string(), "readme".into(), "y".into()).unwrap();
         assert!(to2.ends_with("readme_2.md"), "got {to2}");
         assert_eq!(fs::read_to_string(dir.join("README.md")).unwrap(), "x");
         fs::remove_dir_all(&dir).unwrap();

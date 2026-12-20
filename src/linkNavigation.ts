@@ -1,6 +1,6 @@
 import type { OpenRequest } from "./fileOpen";
 
-type Position = {
+export type Position = {
   scroll: number;
   index: number;
   href?: string;
@@ -12,7 +12,7 @@ type SwitchFile = (path: string, request: OpenRequest, done: (from: string | nul
 const blocks = "p,li,tr,pre,h1,h2,h3,h4,h5,h6,blockquote";
 
 // 有具体链接时记录它在视窗中的位置。用键盘或侧键离开时，记录视窗上方的正文块。
-function capture(preview: HTMLElement, link?: HTMLAnchorElement): Position {
+export function capture(preview: HTMLElement, link?: HTMLAnchorElement): Position {
   const rect = preview.getBoundingClientRect();
   const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + 24);
   const anchor = link ?? hit?.closest(blocks);
@@ -26,7 +26,7 @@ function capture(preview: HTMLElement, link?: HTMLAnchorElement): Position {
   };
 }
 
-function restore(preview: HTMLElement, position: Position) {
+export function restore(preview: HTMLElement, position: Position) {
   const { index, href, scroll, offset, left } = position;
   const nodes = preview.querySelectorAll(href ? "a[href]" : blocks);
   let anchor: Element | undefined = nodes[index];
@@ -88,7 +88,7 @@ export function initLinkNavigation(
   function move(next: boolean) {
     const source = next ? future : past;
     const target = source[source.length - 1];
-    if (!target || document.querySelector(".picker-overlay")) return;
+    if (!target || document.querySelector(".picker-overlay, dialog[open]")) return;
     const position = preview.clientHeight ? capture(preview) : reading;
     void open(target.path, begin(), from => {
       source.pop();
@@ -105,7 +105,7 @@ export function initLinkNavigation(
     const key = mac ? e.code : e.key;
     const next = key === (mac ? "BracketRight" : "ArrowRight");
     if (!next && key !== (mac ? "BracketLeft" : "ArrowLeft")) return;
-    if (bar.hidden || document.querySelector(".picker-overlay")) return;
+    if (bar.hidden || document.querySelector(".picker-overlay, dialog[open]")) return;
     e.preventDefault();
     if (!e.repeat) move(next);
   });

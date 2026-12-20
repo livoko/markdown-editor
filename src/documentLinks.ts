@@ -74,17 +74,24 @@ export function jumpToFragment(preview: HTMLElement, fragment: string) {
     const headings = [...preview.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")];
     target = headings.find(h => h.textContent?.trim() === fragment) ?? null;
     if (!target) {
-      const seen = new Set<string>();
-      target = headings.find(h => {
-        const base = slug(h.textContent ?? "");
-        if (!base) return false;
-        let id = base, index = 0;
-        while (seen.has(id)) id = base + "-" + ++index;
-        seen.add(id);
-        return id === slug(fragment);
-      }) ?? null;
+      target = headings[headingFragments(headings).indexOf(slug(fragment))] ?? null;
     }
   }
   target?.scrollIntoView({ block: "start" });
   return !!target;
+}
+
+// 复制和打开使用同一份重复标题编号。遇到与原文或大纲 ID 冲突的锚点，使用本节 ID。
+export function headingFragments(headings: HTMLElement[]) {
+  const seen = new Set<string>();
+  const literal = new Map<string, HTMLElement>();
+  for (const h of headings) if (!literal.has(h.textContent ?? "")) literal.set(h.textContent ?? "", h);
+  return headings.map(h => {
+    const base = slug(h.textContent ?? "");
+    let id = base, index = 0;
+    while (seen.has(id)) id = base + "-" + ++index;
+    seen.add(id);
+    if (h.id && (!base || /^heading-\d+$/.test(id) || (literal.has(id) && literal.get(id) !== h))) return h.id;
+    return id;
+  });
 }

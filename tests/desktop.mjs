@@ -44,13 +44,16 @@ export const test = base.extend({
               case "plugin:dialog|open":
                 if (options.pickerError) throw new Error("file picker failed");
                 return state.selected ?? null;
-              case "read_file": return state.files[args.path];
+              case "read_file":
+                if (!(args.path in state.files)) throw new Error("No such file or directory");
+                return state.files[args.path];
               case "create_new_file": {
                 const next = options.useStem ? "/demo/" + args.stem + ".md" : "/demo/new.md";
                 state.files[next] = "";
                 return next;
               }
               case "rename_file": {
+                if (args.expected != null && state.files[args.from] !== args.expected) throw "EXTERNAL_CHANGE";
                 const to = "/demo/" + args.stem + ".md";
                 state.files[to] = state.files[args.from];
                 delete state.files[args.from];
@@ -58,6 +61,10 @@ export const test = base.extend({
               }
               case "write_file":
                 if (state.failWrite) throw new Error("Permission denied");
+                if ("expected" in args) {
+                  if (args.expected == null && args.path in state.files) throw "DESTINATION_EXISTS";
+                  if (args.expected != null && state.files[args.path] !== args.expected) throw "EXTERNAL_CHANGE";
+                }
                 state.files[args.path] = args.contents;
                 return;
               case "list_history": return [{ ts: 1700000000000, size: 2, preview: "旧稿" }];

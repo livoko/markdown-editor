@@ -47,6 +47,13 @@ export function prepareOutline(nav: HTMLElement, label: string, hasChapters: boo
     const title = document.createElement("div");
     title.className = "outline-title";
     title.textContent = label;
+    const search = document.createElement("button");
+    search.className = "heading-search";
+    search.type = "button";
+    search.title = document.documentElement.lang.startsWith("zh") ? "搜索章节标题" : "Find a heading";
+    search.setAttribute("aria-label", search.title);
+    search.innerHTML = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><path d="m10 10 4 4"/></svg>';
+    title.append(search);
     nav.append(title);
   }
 }

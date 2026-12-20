@@ -33,6 +33,8 @@ A clean desktop Markdown editor for macOS and Windows with separate reading and 
 - Automatic naming and saving for new documents, manual saving for existing files, Save As and version history. Restore is enabled only after the selected version loads. A failed backup stops the restore. You can undo a restore in edit mode.
 - Paste images into a sibling `assets/` folder, switch files quickly, find and replace, and switch between English and Chinese
 
+Use **More** to copy the file path or view shortcuts. Right-click a heading in the outline to copy a section link. Hover a table to copy it to a spreadsheet. Manage lets you pin files separately from recent items. Reading positions for up to 50 files are stored locally. Switching modes follows the current section. If another program changes a document, saving stops so you can save a copy or explicitly reload from disk.
+
 ## Shortcuts
 
 On Windows use Ctrl for ⌘ and Shift for ⇧ unless noted. After following a document link, use the status bar, mouse side buttons or shortcuts to go back and forward with reading positions. Opening a different file manually or creating a file resets this session history.
@@ -43,7 +45,8 @@ On Windows use Ctrl for ⌘ and Shift for ⇧ unless noted. After following a do
 | `⌘O` | Open |
 | `⌘S` | Save |
 | `⌘⇧S` | Save As |
-| `⌘P` | Quick switch |
+| `⌘P` | Quick switch. Type @ to find headings or press ⌘⇧O. |
+| `⌘B` / `⌘I` | Toggle bold / italic |
 | `⌘[` / `⌘]` | Back / Forward (Windows Alt+← / Alt+→) |
 | `⌘F` | Find (find only in reading mode) |
 | `⌘E` | Toggle reading / editing |

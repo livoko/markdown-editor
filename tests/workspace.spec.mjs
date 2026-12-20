@@ -96,6 +96,9 @@ test("通栏图标和固定文档操作，当前章节用蓝字，阅读按钮�
   expect(styles[3]).not.toBe(styles[1]);
   await page.click("#mode-edit");
   await expect(page.locator("#edit-outline a")).toHaveText(["开始", "结束"]);
+  // 阅读区在末章，编辑区也应显示末章。CodeMirror 只挂载视口附近的行，回到顶部后再核对原文。
+  await expect(page.locator(".cm-content")).toContainText("## 结束");
+  await page.keyboard.press("ControlOrMeta+Home");
   await expect(page.locator(".cm-content")).toContainText("# 文档标题");
 });
 
