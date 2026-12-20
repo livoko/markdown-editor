@@ -1,6 +1,6 @@
 import { initPins, readingProgress, sourceLines } from "./library";
 import { initTools, tableActions, toggleFormat } from "./editorTools";
-import { conflictChoice, conflictText, isConflict, readDisk, writeDocument } from "./saveGuard";
+import { conflictChoice, conflictText, detectEol, isConflict, readDisk, withEol, writeDocument } from "./saveGuard";
 import { openQuickSwitch } from "./quickSwitch";
 import { showHistoryDialog, type SnapshotInfo } from "./history";
 import { copyDocument } from "./clipboard";
@@ -46,6 +46,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 let historySession: AbortController | undefined;
 let currentFilePath: string | null = null; // 当前文件绝对路径，null = 未保存的新文件
 let diskText = ""; // 读入或成功写入时的原文，包括 CRLF，供原生端核对
+let diskEol = "\n"; // 当前文件原来的换行，保存时沿用
 let isDirty = false; // 是否有未保存的修改
 let loadingContent = false; // 程序化写入内容时置 true，避免误判为"用户修改"
 let mode: "edit" | "read" = "edit";
@@ -860,6 +861,7 @@ async function newFile() {
   void leaveAutoFile(path);
   currentFilePath = path;
   diskText = "";
+  diskEol = "\n";
   isAutoFile = true;
   autoRename = true;
   lastAutoStem = untitledName();
@@ -901,6 +903,7 @@ async function createUntitled() {
     const path = await invoke<string>("create_new_file", { dir: defaultDir(), stem });
     currentFilePath = path;
     diskText = "";
+    diskEol = "\n";
     isAutoFile = true;
     autoRename = true;
     lastAutoStem = stem;
@@ -972,8 +975,9 @@ async function flushAutoSave(): Promise<void> {
     // 2. 写入内容；写的过程中又有新输入就保持未保存并再排一次
     const content = getContent();
     try {
-      await writeDocument(currentFilePath!, content, diskText, false);
-      diskText = content;
+      const saved = withEol(content, diskEol);
+      await writeDocument(currentFilePath!, saved, diskText, false);
+      diskText = saved;
       lastSavedAt = Date.now();
       if (saveFailed) {
         saveFailed = false;
@@ -1041,6 +1045,7 @@ async function loadPath(path: string, current: OpenRequest, keepMode = false, on
     void leaveAutoFile(path);
     currentFilePath = path;
     diskText = text;
+    diskEol = detectEol(text);
     if (discard) {
       isAutoFile = autoRename = saveFailed = false;
       hideToast();
@@ -1102,8 +1107,9 @@ async function writePath(path: string): Promise<boolean> {
   autoSaving = lock;
   let error: unknown = null;
   try {
-    if (!await writeDocument(path, contents, path === currentFilePath ? diskText : null)) return false;
-    diskText = contents;
+    const saved = withEol(contents, diskEol);
+    if (!await writeDocument(path, saved, path === currentFilePath ? diskText : null)) return false;
+    diskText = saved;
   } catch (e) {
     error = e;
   } finally {

@@ -8,6 +8,16 @@ export function isConflict(error: unknown) {
   return String(error) === "EXTERNAL_CHANGE";
 }
 
+// 编辑器内部统一用 \n。保存时按读入文件原来的主要换行写回，避免 Windows 文档整篇换行被改。
+export function detectEol(text: string): "\r\n" | "\n" {
+  const crlf = text.split("\r\n").length - 1;
+  return crlf > 0 && crlf >= text.split("\n").length - 1 - crlf ? "\r\n" : "\n";
+}
+
+export function withEol(text: string, eol: string) {
+  return eol === "\n" ? text : text.replace(/\r?\n/g, eol);
+}
+
 export function conflictText() {
   return zh() ? "文件已被其他程序修改、移动或删除。已停止保存，当前改稿仍在编辑器中。" :
     "The file was changed, moved or deleted outside the editor. Saving stopped. Your edits are still here.";

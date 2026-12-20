@@ -75,3 +75,25 @@ test("阅读位置存进应用配置，清掉网页存储后重开仍能续读",
   await page.reload();
   await expect(target).toBeInViewport();
 });
+
+test("Windows 换行的文档保存后仍是 Windows 换行，普通文档和新建文档不变", async ({ page, openDocument }) => {
+  await openDocument("# 标题\r\n\r\n第一段\r\n");
+  await page.click("#mode-edit");
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.insertText("新增一行");
+  await page.click("#btn-save");
+  expect(await page.evaluate(path => desktop.files[path], main)).toBe("# 标题\r\n\r\n第一段\r\n新增一行");
+  await page.locator(".cm-content").focus();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText("再加");
+  await page.click("#btn-save");
+  expect(await page.evaluate(path => desktop.files[path], main)).toBe("# 标题\r\n\r\n第一段\r\n新增一行\r\n再加");
+  await page.evaluate(async () => { desktop.files["/demo/lf.md"] = "甲\n乙"; await desktop.openFile("/demo/lf.md"); });
+  await page.click("#mode-edit");
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText("丙");
+  await page.click("#btn-save");
+  expect(await page.evaluate(() => desktop.files["/demo/lf.md"])).toBe("甲\n乙\n丙");
+});

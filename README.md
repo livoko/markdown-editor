@@ -85,12 +85,12 @@ macOS 打包产物在 `src-tauri/target/release/bundle/macos/`；Windows 安装�
 
 - [前端](src/main.ts) 用 CodeMirror 保存当前编辑状态。阅读模式从当前文本重新渲染，大纲由标题生成。禁用 Markdown 原始 HTML，避免文档直接注入页面。切换文件重建编辑状态，防止撤销回到上一份文档。
 - [阅读排版](src/reading.ts) 和 [阅读样式](src/reading.css) 只作用于预览。字号存储键为 `readingSizeLevel`。只有阅读视图内的表格单元格将无属性的 `<br>`、`<br/>`、`<br />` 识别为换行。行内代码和转义示例保留原文。复制、HTML 导出和 PDF 打印沿用各自的排版。
-- [原生层](src-tauri/src/lib.rs) 在当前、最近或文稿目录新建。停输约 600ms 自动保存并按标题或首行改名，重名加后缀。另存转手动保存。[写入保护](src-tauri/src/save_guard.rs) 在保存、自动改名前核对原文。切回窗口即核对：未改则载入外部版本，有改稿立即提示，[冲突对照](src/conflict.ts)后另存或放弃。
+- [原生层](src-tauri/src/lib.rs) 在当前、最近或文稿目录新建。停输约 600ms 自动保存并按标题或首行改名，重名加后缀。另存转手动保存。[写入保护](src-tauri/src/save_guard.rs) 在保存、自动改名前核对原文，经临时文件整体替换，沿用原换行。切回窗口即核对：未改则载入新版，有改稿即提示，可[对照](src/conflict.ts)后另存或放弃。
 - `guardUnsaved` 负责切换和关闭时的保存确认。创建文件失败时，无路径内容尝试暂存草稿。草稿不能替代普通文件的手动保存。移动文件后，macOS 可用书签和 Spotlight 辅助找回，其他平台需要手动定位。
 - 应用配置目录存放 `recent.json`（最多 10 个路径）、`bookmarks.json`、`draft.json` 和 `history/`。这些文件可能含原文和私人路径。不要把应用配置复制进仓库。
 - [历史版本](src/history.ts) 只恢复当前选中且已预览的版本。等待备份时可以取消，备份失败或切换文件会中止恢复。空白或与最新快照相同的正文按原规则跳过备份。恢复后可在编辑模式撤销。
 - Markdown 快照按路径分组，自动保存通常间隔至少 5 分钟，每个文件最多保留 50 份。手动保存绕过时间限制，空白和重复内容仍会跳过。快照失败不影响主文件写入结果，重要资料需另行备份。
-- 图片跟随同级 `assets/`。WebView 本机保存语言和侧栏。[置顶与阅读位置](src-tauri/src/library_store.rs)存于配置目录 `pinned.json`、`positions.json`，WebView 仅缓存，旧数据自动迁移。移除或清空最近时清对应位置。
+- 图片跟随同级 `assets/`。WebView 本机保存语言和侧栏。[置顶与阅读位置](src-tauri/src/library_store.rs)存于配置目录 `pinned.json`、`positions.json`，旧数据自动迁移。移除或清空最近时清对应位置。
 
 ## 验证与桌面验收
 
