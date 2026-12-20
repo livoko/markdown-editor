@@ -7,6 +7,7 @@ import { copyDocument } from "./clipboard";
 import { initThemePicker, type Palette } from "./theme";
 import { chapters, frontMatterLines, initOutline, markChapter, prepareOutline } from "./outline";
 import "./workspace.css";
+import { initPaneWidths } from "./paneWidths";
 import { initReadingSize, formatTables, enableTableBreaks } from "./reading";
 import { EditorView, basicSetup } from "codemirror";
 import { EditorState, Compartment, Prec } from "@codemirror/state";
@@ -1950,6 +1951,7 @@ function applyLang() {
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
   navigation.render();
   refreshTools();
+  refreshWidths(lang === "zh");
   // 依赖语言的动态区一并刷新
   setSidebarCollapsed(appEl.classList.contains("sidebar-collapsed")); // 刷新收起按钮 title
   updateWindowTitle();
@@ -1991,6 +1993,7 @@ function applyTheme(palette: Palette) {
 }
 
 const themePicker = initThemePicker(applyTheme, closeExportMenu, showToast);
+const refreshWidths = initPaneWidths(closeExportMenu, showToast);
 const refreshTools = initTools({
   mac: IS_MAC, path: () => currentFilePath, close: closeExportMenu, notify: showToast,
   search: () => quickSwitch(true),

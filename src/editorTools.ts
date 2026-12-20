@@ -98,6 +98,7 @@ function showHelp(mac: boolean) {
     [mod + "F", "查找，编辑模式可替换", "Find, or replace when editing"],
     [mod + "B / " + mod + "I", "编辑时加粗 / 斜体，再按取消", "Toggle bold / italic when editing"],
     [mod + "Z", "撤销编辑", "Undo edit"],
+    ["← / → · Home", "聚焦分隔线后调宽或还原。也可拖动或双击分隔线。", "Focus a divider to resize or reset. Drag to resize or double-click to reset."],
     [mod + "\\", "收起或展开最近文件", "Toggle recent files"],
     [mac ? "⌘[ / ⌘]" : "Alt+← / Alt+→", "阅读时后退 / 前进，也可用鼠标侧键", "Back / forward in reading mode or use mouse side buttons"],
     ["", "右键文件名复制路径，单击定位文件。右键大纲条目复制章节链接。", "Right-click the filename to copy its path or click to reveal it. Right-click an outline entry to copy its link."],

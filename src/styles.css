@@ -112,7 +112,7 @@ body {
 
 /* ---------- 左侧栏：最近打开 ---------- */
 .sidebar {
-  width: clamp(180px, 21vw, 240px);
+  width: var(--files-width, clamp(180px, 21vw, 240px));
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -639,7 +639,7 @@ body {
 }
 
 .outline {
-  width: clamp(156px, 17vw, 208px);
+  width: var(--outline-width, clamp(156px, 17vw, 208px));
   height: 100%;
   overflow-y: auto;
   padding: 0 8px 16px;

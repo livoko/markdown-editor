@@ -170,8 +170,7 @@
 
 @media (max-width: 1080px) {
   .app:not(.compact) #read-view:has(.table-scroll) .outline {
-    flex-basis: var(--reading-outline);
-    width: var(--reading-outline);
+    width: var(--outline-width, var(--reading-outline));
   }
 }
 

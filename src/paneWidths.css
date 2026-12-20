@@ -1,0 +1,34 @@
+/* 在已有分隔线两侧各留 4px 命中区，布局本身不增加间隙。 */
+.pane-divider {
+  position: relative;
+  z-index: 2;
+  width: var(--tool-space);
+  flex: none;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+.files-divider {
+  position: absolute;
+  inset: 0 auto 0 calc(-1 * var(--bar-step));
+}
+.outline-divider { margin-inline: calc(-1 * var(--bar-step)); }
+/* 收起、展开或缩放过程中也逐帧给正文留足空间，避免取整误差。 */
+.app:not(.compact) .content .outline { max-width: calc(100% - var(--body-min)); }
+.sidebar-collapsed .files-divider,
+.compact .outline-divider,
+.outline.empty + .outline-divider { display: none; }
+
+.pane-divider:is(:hover, :focus-visible, :active)::after {
+  content: "";
+  position: absolute;
+  inset: 0 3px;
+  background: var(--chapter);
+}
+.pane-divider:focus-visible { outline: none; }
+.app.anim-ready.resizing-panes .sidebar { transition: none; }
+.resizing-panes, .resizing-panes * {
+  cursor: col-resize;
+  user-select: none;
+  -webkit-user-select: none;
+}
