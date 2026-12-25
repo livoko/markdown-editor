@@ -735,7 +735,7 @@ function renderPreview() {
   tableActions(previewEl);
   buildOutline(t().outline, metadata);
   loadLocalImages(previewEl);
-  renderExtras(previewEl, isDarkTheme, lang);
+  renderExtras(previewEl, lang);
   readFind.refresh();
 }
 
@@ -1995,7 +1995,7 @@ function applyTheme(palette: Palette) {
   });
   hljsStyle.textContent = dark ? githubDark : githubLight;
   document.documentElement.dataset.theme = palette;
-  renderExtras(previewEl, dark, lang);
+  renderExtras(previewEl, lang);
   if (PLATFORM.includes("win")) {
     invoke("set_caption", { palette }).catch(error => console.warn("Window caption", error));
   }

@@ -1,0 +1,33 @@
+/* 图被截断的一侧渐隐，提示还能横向滑动 */
+#preview figure.diagram::before, #preview figure.diagram::after {
+  content: ""; position: absolute; top: 40px; bottom: 16px; width: 48px; pointer-events: none; opacity: 0;
+}
+#preview figure.diagram::before { left: 1px; background: linear-gradient(to right, var(--bg), transparent); }
+#preview figure.diagram::after { right: 1px; background: linear-gradient(to left, var(--bg), transparent); }
+#preview figure.diagram[data-view="diagram"].more-left::before,
+#preview figure.diagram[data-view="diagram"].more-right::after { opacity: 1; }
+#preview .diagram-canvas svg { cursor: zoom-in; }
+#preview figure.diagram[data-view="code"] .diagram-enlarge { display: none; }
+
+.diagram-zoom {
+  width: 100vw; height: 100vh; max-width: none; max-height: none;
+  margin: 0; padding: 0; border: 0; color: var(--text); background: var(--bg);
+}
+.diagram-zoom[open] { display: flex; flex-direction: column; }
+.diagram-zoom header {
+  display: flex; align-items: center; gap: 8px; padding: 8px 16px;
+  border-bottom: 1px solid var(--border); background: var(--bg-chrome);
+}
+.diagram-zoom header span { flex: 1; min-width: 0; color: var(--text-muted); font-size: var(--bar-small); }
+.diagram-zoom header button {
+  min-width: var(--bar-button); min-height: var(--bar-button); padding: 0 var(--bar-gap);
+  border: 1px solid var(--border); border-radius: var(--bar-radius); background: var(--btn-bg);
+  color: var(--text); font: inherit; font-size: var(--bar-text); cursor: pointer;
+}
+.diagram-zoom header .zoom-value { min-width: 64px; font-variant-numeric: tabular-nums; }
+.diagram-zoom header button:hover:enabled { background: var(--btn-hover); }
+.diagram-zoom header button:disabled { opacity: .48; cursor: default; }
+.diagram-zoom header button:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.zoom-stage { flex: 1; min-height: 0; display: flex; overflow: auto; outline: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.zoom-stage.dragging { cursor: grabbing; }
+.zoom-stage svg { flex: none; margin: auto; }

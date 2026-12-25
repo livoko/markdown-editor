@@ -197,7 +197,7 @@
 }
 #preview .diagram-canvas svg { display: inline-block; height: auto; }
 /* WebKit 不把垂直居中传给 tspan，时序图方框里的字会偏上 */
-:is(#preview, .print-area) figure.diagram tspan { dominant-baseline: inherit; }
+:is(#preview .diagram-canvas, .print-area figure.diagram, .zoom-stage) tspan { dominant-baseline: inherit; }
 /* 打印正文固定 15.5px，图中文字与它一致 */
 .print-area { --reading-size: 15.5px; }
 #preview figure.diagram[data-view="diagram"] > .diagram-source,

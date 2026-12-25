@@ -132,10 +132,10 @@ export function enableExtras(md: MarkdownIt) {
 }
 
 // 阅读视图：公式和图表各自异步替换，互不阻塞。
-export function renderExtras(root: HTMLElement, dark: boolean, lang: Lang) {
+export function renderExtras(root: HTMLElement, lang: Lang) {
   addCodeCopy(root, lang);
   void renderMath(root, "html");
-  void renderDiagrams(root, dark, lang);
+  void renderDiagrams(root, lang);
 }
 
 // 导出 HTML 用 MathML（独立文件里没有 KaTeX 字体）；打印在本窗口内，用与阅读一致的 HTML 排版。

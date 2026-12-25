@@ -60,7 +60,8 @@ test("880 宽时长图在图内横向滚动，深色主题重画并保留切换�
   expect(sizes.scroll).toBeGreaterThan(sizes.client);
   expect(sizes.page).toBeLessThanOrEqual(sizes.win);
 
-  const lightFill = await good.locator("svg").evaluate(svg => svg.innerHTML.length);
+  const fill = () => wide.locator(".node rect").first().evaluate(el => getComputedStyle(el).fill);
+  const lightFill = await fill();
   await good.getByRole("button", { name: "代码", exact: true }).click();
   await page.click("#btn-export");
   await page.click("#theme-toggle");
@@ -68,7 +69,8 @@ test("880 宽时长图在图内横向滚动，深色主题重画并保留切换�
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(good.getByRole("button", { name: "代码", exact: true })).toHaveAttribute("aria-pressed", "true");
   await good.getByRole("button", { name: "图", exact: true }).click();
-  await expect.poll(() => good.locator("svg").evaluate(svg => svg.innerHTML.length)).not.toBe(lightFill);
+  await expect(good.locator(".diagram-canvas")).toBeVisible();
+  await expect.poll(fill).not.toBe(lightFill);
 });
 
 test("导出 HTML 内嵌静态图，不带切换按钮和脚本", async ({ page, openDocument }) => {

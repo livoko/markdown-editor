@@ -1,6 +1,9 @@
 // mermaid 图表：阅读模式画成图，可逐张切回代码；导出与打印嵌入静态 SVG。
 // mermaid 体积较大，只在文档里真有 ```mermaid 代码块时才加载。
 import type { MarkdownIt } from "markdown-it";
+import { currentPalette, diagramColors } from "./diagramTheme";
+import { openDiagram, watchEdges, zoomLabel } from "./diagramView";
+import type { Palette } from "./theme";
 import { TOOL_TEXT, toolButton, flash, copyPlain, copyPng, savePng, svgToPng, wrapCodeCopy } from "./blockTools";
 
 type Mermaid = typeof import("mermaid").default;
@@ -14,7 +17,7 @@ const TEXT = {
 // 图内文字统一按 16px 排版，阅读视图再按正文字号等比缩放。间距比 mermaid 默认值紧凑，文档里自带的 init 设置仍优先。
 const BASE_SIZE = 16;
 const COMPACT = {
-  flowchart: { padding: 8, nodeSpacing: 32, rankSpacing: 32 },
+  flowchart: { padding: 8, nodeSpacing: 32, rankSpacing: 32, subGraphTitleMargin: { top: 4, bottom: 16 } }, // 分组标题下留出箭头的位置
   state: { nodeSpacing: 32, rankSpacing: 32 },
   sequence: { width: 120, height: 40, actorMargin: 40, messageMargin: 28 },
 };
@@ -43,15 +46,38 @@ function loadMermaid(): Promise<Mermaid> {
   return loader;
 }
 
+// 菱形的边长随文字宽加高增长，长判断写成一行会撑得很大。流程图里超过 8 个字宽的判断分成几行。
+// 只处理纯文字，已有换行、公式或转义的保持原样。只影响画图，不改文档和「代码」视图。
+export function wrapDecisions(source: string): string {
+  if (!/^\s*(?:flowchart|graph)\b/m.test(source)) return source;
+  return source.replace(/([\p{L}\p{N}_])\{("?)([^{}"\n]+)\2\}(?!\})/gu, (all, id: string, quote: string, label: string) => {
+    if (/[<>&#`\\$]/.test(label)) return all;
+    const parts = label.trim().match(/[\x21-\x7e]+\s*|[^\x21-\x7e][，。、；：？！）》」』”]*/gu) ?? [];
+    const widths = parts.map(part => [...part].reduce((n, ch) => n + (ch.charCodeAt(0) < 128 ? 0.55 : 1), 0));
+    const total = widths.reduce((a, b) => a + b, 0);
+    if (total <= 8) return all;
+    // 行高约 1.5 个字，宽加高最小时的行宽约为 √(1.5 × 总宽)，再按行数均分，避免末行只剩一个字
+    const width = total / Math.ceil(total / Math.max(6, Math.sqrt(1.5 * total)));
+    const lines = [""];
+    let used = 0;
+    parts.forEach((part, i) => {
+      if (used && used + widths[i] / 2 > width) { lines.push(""); used = 0; }
+      lines[lines.length - 1] += part;
+      used += widths[i];
+    });
+    return `${id}{${quote}${lines.map(line => line.trim()).join("<br/>")}${quote}}`;
+  });
+}
+
 // 同一时间只跑一张图，避免主题初始化互相覆盖。
 // plain：文字用 SVG 原生文本而不是 HTML，转 PNG 时画布才不会被浏览器判为不安全。
-function renderSvg(source: string, dark: boolean, plain = false): Promise<string> {
+function renderSvg(source: string, palette: Palette, plain = false): Promise<string> {
   const job = queue.then(async () => {
     const mermaid = await loadMermaid();
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: "strict",
-      theme: dark ? "dark" : "default",
+      ...diagramColors(source, palette),
       fontFamily: getComputedStyle(document.body).fontFamily,
       htmlLabels: !plain,
       ...COMPACT,
@@ -59,7 +85,7 @@ function renderSvg(source: string, dark: boolean, plain = false): Promise<string
     });
     const id = "mermaid-" + ++seq;
     try {
-      const { svg } = await mermaid.render(id, source);
+      const { svg } = await mermaid.render(id, wrapDecisions(source));
       return svg;
     } finally {
       document.getElementById(id)?.remove();
@@ -106,7 +132,7 @@ function setView(figure: HTMLElement, view: "diagram" | "code", lang: Lang) {
 }
 
 const sourceOf = (figure: HTMLElement) => figure.querySelector(".diagram-source code")?.textContent ?? "";
-const pngOf = (figure: HTMLElement) => renderSvg(sourceOf(figure), false, true).then(svgToPng);
+const pngOf = (figure: HTMLElement) => renderSvg(sourceOf(figure), "light", true).then(svgToPng);
 
 // 右上角工具条：「图 / 代码」切换，复制（看图时复制图片，看代码时复制代码），存为 PNG。
 function tools(figure: HTMLElement, lang: Lang): HTMLElement {
@@ -126,7 +152,11 @@ function tools(figure: HTMLElement, lang: Lang): HTMLElement {
     const ok = await savePng(pngOf(figure), lang, figures.indexOf(figure) + 1);
     if (ok !== null) flash(btn, ok ? text.saved : text.saveFailed, ok);
   });
-  box.append(switcher(figure, lang), copy, savePngBtn);
+  const enlarge = toolButton(zoomLabel(lang), "diagram-action diagram-enlarge", () => {
+    const svg = figure.querySelector<SVGSVGElement>(".diagram-canvas svg");
+    if (svg) openDiagram(svg, lang);
+  });
+  box.append(switcher(figure, lang), enlarge, copy, savePngBtn);
   return box;
 }
 
@@ -147,18 +177,22 @@ function switcher(figure: HTMLElement, lang: Lang): HTMLElement {
 }
 
 // 阅读视图：每张图加「图 / 代码」切换。换主题时重画，保留各自的切换状态。
-export async function renderDiagrams(root: HTMLElement, dark: boolean, lang: Lang) {
+export async function renderDiagrams(root: HTMLElement, lang: Lang) {
+  const palette = currentPalette();
   const figures = [...root.querySelectorAll<HTMLElement>("figure.diagram")];
   for (const figure of figures) {
     const view = figure.querySelector(".diagram-switch") ? (figure.dataset.view as "diagram" | "code") : "diagram";
     const source = sourceOf(figure);
     let canvas: HTMLElement;
     try {
-      const svg = svgElement(await renderSvg(source, dark));
+      const svg = svgElement(await renderSvg(source, palette));
       if (!figure.isConnected) return; // 预览已换成新内容，丢弃过期结果
       canvas = document.createElement("div");
       canvas.className = "diagram-canvas";
       canvas.appendChild(svg);
+      svg.addEventListener("click", e => {
+        if (getSelection()?.isCollapsed !== false && !(e.target as Element).closest("a")) openDiagram(svg, lang);
+      });
     } catch (e) {
       if (!figure.isConnected) return;
       figure.querySelectorAll(".diagram-tools, .diagram-canvas, .diagram-error").forEach(el => el.remove());
@@ -171,6 +205,7 @@ export async function renderDiagrams(root: HTMLElement, dark: boolean, lang: Lan
     figure.querySelectorAll(".diagram-tools, .diagram-canvas, .diagram-error").forEach(el => el.remove());
     figure.prepend(tools(figure, lang), canvas);
     setView(figure, view, lang);
+    watchEdges(figure, canvas);
   }
 }
 
@@ -182,7 +217,7 @@ export async function staticDiagrams(html: string, lang: Lang): Promise<string> 
   for (const figure of root.querySelectorAll<HTMLElement>("figure.diagram")) {
     const source = figure.querySelector(".diagram-source code")?.textContent ?? "";
     try {
-      const svg = svgElement(await renderSvg(source, false));
+      const svg = svgElement(await renderSvg(source, "light"));
       svg.style.maxWidth = "100%";
       svg.style.height = "auto";
       figure.replaceChildren(svg);
