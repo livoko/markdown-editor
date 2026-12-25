@@ -11,6 +11,14 @@ const TEXT = {
   en: { diagram: "Diagram", code: "Code", label: "Diagram view", error: "Diagram syntax error. Showing the code below:" },
 };
 
+// 图内文字统一按 16px 排版，阅读视图再按正文字号等比缩放。间距比 mermaid 默认值紧凑，文档里自带的 init 设置仍优先。
+const BASE_SIZE = 16;
+const COMPACT = {
+  flowchart: { padding: 8, nodeSpacing: 32, rankSpacing: 32 },
+  state: { nodeSpacing: 32, rankSpacing: 32 },
+  sequence: { width: 120, height: 40, actorMargin: 40, messageMargin: 28 },
+};
+
 let loader: Promise<Mermaid> | null = null;
 let seq = 0;
 let queue: Promise<unknown> = Promise.resolve();
@@ -46,7 +54,8 @@ function renderSvg(source: string, dark: boolean, plain = false): Promise<string
       theme: dark ? "dark" : "default",
       fontFamily: getComputedStyle(document.body).fontFamily,
       htmlLabels: !plain,
-      flowchart: { htmlLabels: !plain },
+      ...COMPACT,
+      flowchart: { ...COMPACT.flowchart, htmlLabels: !plain },
     });
     const id = "mermaid-" + ++seq;
     try {
@@ -61,14 +70,18 @@ function renderSvg(source: string, dark: boolean, plain = false): Promise<string
   return job;
 }
 
-// 图保持原始宽度，放不下时在图内横向滚动，不缩小到看不清。
+// 图中文字与正文同大，调阅读字号时由 CSS 直接缩放，不用重画。放不下时在图内横向滚动，不压缩到看不清。
+// 导出的 HTML 没有 --reading-size，按 16px 输出，与导出正文一致。
 function svgElement(svg: string): SVGSVGElement {
   const box = document.createElement("div");
   box.innerHTML = svg;
   const el = box.querySelector("svg")!;
   const width = el.viewBox?.baseVal?.width;
   el.style.maxWidth = "none";
-  if (width) el.setAttribute("width", String(Math.ceil(width)));
+  if (width) {
+    el.setAttribute("width", String(Math.ceil(width)));
+    el.style.width = `calc(var(--reading-size, ${BASE_SIZE}px) * ${width / BASE_SIZE})`;
+  }
   el.removeAttribute("height");
   return el;
 }

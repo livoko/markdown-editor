@@ -174,7 +174,7 @@
   }
 }
 
-/* mermaid 图表：右上角切换「图 / 代码」，图按原始宽度显示，放不下时在图内横向滚动 */
+/* mermaid 图表：右上角切换「图 / 代码」，图中文字与正文同大，放不下时在图内横向滚动 */
 #preview figure.diagram { position: relative; margin: 0 0 16px; }
 #preview .diagram-tools {
   position: absolute; top: 8px; right: 8px; z-index: 1;
@@ -196,6 +196,10 @@
   background: var(--bg); text-align: center;
 }
 #preview .diagram-canvas svg { display: inline-block; height: auto; }
+/* WebKit 不把垂直居中传给 tspan，时序图方框里的字会偏上 */
+:is(#preview, .print-area) figure.diagram tspan { dominant-baseline: inherit; }
+/* 打印正文固定 15.5px，图中文字与它一致 */
+.print-area { --reading-size: 15.5px; }
 #preview figure.diagram[data-view="diagram"] > .diagram-source,
 #preview figure.diagram[data-view="code"] > .diagram-canvas { display: none; }
 #preview figure.diagram[data-view="code"] > .diagram-source { padding-top: 40px; }

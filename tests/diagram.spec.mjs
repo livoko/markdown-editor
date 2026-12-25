@@ -84,3 +84,32 @@ test("导出 HTML 内嵌静态图，不带切换按钮和脚本", async ({ page,
   expect(html).not.toContain("diagram-switch");
   expect(html).not.toMatch(/<script/i);
 });
+
+test("图中文字始终与正文同大，调字号立即跟随，时序图文字在方框内居中", async ({ page, openDocument }) => {
+  const fence = "```";
+  await openDocument(`正文\n\n${fence}mermaid\nflowchart TD\n  A[提交申请] -->|通过| B[归档]\n${fence}\n\n${fence}mermaid\nstateDiagram-v2\n  [*] --> 待审核: 提交\n${fence}\n\n${fence}mermaid\nsequenceDiagram\n  用户->>系统: 提交\n${fence}\n`);
+  await expect(page.locator("figure.diagram svg")).toHaveCount(3, { timeout: 15000 });
+  for (const level of [1, 3, 5]) {
+    await page.click("#size-toggle");
+    await page.click(`[data-level="${level}"]`);
+    await page.keyboard.press("Escape");
+    const { body, texts } = await page.evaluate(() => ({
+      body: parseFloat(getComputedStyle(document.querySelector("#preview p")).fontSize),
+      texts: [...document.querySelectorAll("figure.diagram svg")].map(svg => {
+        const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+        return [...svg.querySelectorAll("p, text")].filter(el => el.textContent.trim())
+          .map(el => parseFloat(getComputedStyle(el).fontSize) * scale);
+      }),
+    }));
+    for (const sizes of texts) {
+      expect(sizes.length).toBeGreaterThan(0);
+      for (const size of sizes) expect(Math.abs(size - body)).toBeLessThan(0.3);
+    }
+  }
+  const offset = await page.locator("figure.diagram").last().evaluate(figure => {
+    const text = figure.querySelector("text.actor"), box = text.parentElement.querySelector("rect.actor");
+    const [a, b] = [text, box].map(el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; });
+    return Math.abs(a - b);
+  });
+  expect(offset).toBeLessThan(3);
+});
