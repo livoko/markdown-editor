@@ -81,6 +81,10 @@ for (const file of files.filter(f => /\.(ts|tsx|js|mjs|css|rs)$/.test(f))) {
     names.add(name);
   }
   if (file.endsWith(".rs")) {
+    // 同步命令在界面线程执行，磁盘一慢窗口就停住。读写一律写成 async 并交给 jobs::run。
+    for (const [, name] of text.matchAll(/#\[tauri::command[^\]]*\]\s*(?:pub(?:\([^)]+\))? )?fn (\w+)/g)) {
+      if (!["set_caption", "take_pending_file", "close_ack", "force_close"].includes(name)) errors.push(file + " 命令 " + name + " 会占用界面线程");
+    }
     for (const [, name] of text.matchAll(/^(?:pub(?:\([^)]+\))? )?(?:async )?fn (\w+)/gm)) record(name);
   } else {
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);

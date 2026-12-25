@@ -13,6 +13,7 @@ export const test = base.extend({
         const state = window.desktop = {
           calls: [], files: { [path]: content }, recent: [], answers: [], failWrite: false,
           openFile: path => handlers["open-file"]({ event: "open-file", payload: path }),
+          ping: () => handlers["page-ping"]({ event: "page-ping" }),
           close: () => handlers["tauri://close-requested"]({ event: "tauri://close-requested" }),
         };
         window.__TAURI_INTERNALS__ = {
@@ -31,7 +32,9 @@ export const test = base.extend({
               case "clear_draft":
               case "snapshot_now": return;
               case "plugin:dialog|message": return state.answers.shift() ?? "Cancel";
-              case "load_recent": return [];
+              case "load_recent":
+                if (options.holdRecent) await new Promise(done => state.resumeRecent = done);
+                return options.recent ?? [];
               case "save_recent": state.recent = args.list; return;
               case "resolve_recent": return args.list.map(path => ({ path, exists: path in state.files }));
               case "load_draft": return null;
@@ -73,7 +76,8 @@ export const test = base.extend({
               case "list_history": return [{ ts: 1700000000000, size: 2, preview: "旧稿" }];
               case "read_history": return "旧稿";
               case "save_image": return "assets/demo image.png";
-              case "close_ack": return;
+              case "close_ack":
+              case "force_close": return;
               default: throw new Error("未模拟的 Tauri 命令 " + cmd);
             }
           },

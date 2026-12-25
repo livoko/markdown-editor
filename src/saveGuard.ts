@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { message } from "@tauri-apps/plugin-dialog";
+import { diskWrite } from "./disk";
 import { showConflict } from "./conflict";
 
 const zh = () => document.documentElement.lang.startsWith("zh");
@@ -25,7 +26,7 @@ export function conflictText() {
 
 // 仅在用户另选已存在的文件时，明确核对将替换的目标。确认期间文件再变也不能覆盖。
 export async function writeDocument(path: string, contents: string, expected: string | null, manual = true) {
-  const write = (base: string | null) => invoke("write_file", { path, contents, manual, expected: base });
+  const write = (base: string | null) => diskWrite("write_file", { path, contents, manual, expected: base });
   try {
     await write(expected);
   } catch (error) {

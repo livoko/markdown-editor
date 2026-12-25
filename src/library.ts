@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { queued } from "./disk";
 import { EditorView } from "@codemirror/view";
 import type { MarkdownIt } from "markdown-it";
 import { capture, restore, type Position } from "./linkNavigation";
@@ -18,11 +18,11 @@ function nativeStore(key: string, local: string, apply: (value: unknown) => void
     let cached = true;
     try { localStorage.setItem(local, JSON.stringify(value)); } catch { cached = false; }
     try {
-      await invoke("save_library", { key, value });
+      await queued("library:" + key, "save_library", () => ({ key, value }));
       return true;
     } catch { return cached; }
   }
-  invoke<unknown>("load_library", { key }).then(value => {
+  queued<unknown>("library:" + key, "load_library", () => ({ key })).then(value => {
     if (touched) return;
     if (value === null) void save(current());
     else apply(value);

@@ -1,23 +1,36 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use tauri::Manager;
 #[cfg(target_os = "macos")]
 use tauri::RunEvent;
 
 mod caption;
+mod commands;
 mod file_open;
+mod jobs;
 mod library_store;
 mod lifecycle;
+#[cfg(windows)]
+mod rescue;
 mod save_guard;
+mod trace;
+
+// 读写都在后台线程执行（见 commands.rs），会同时改同一处的操作用锁排队，一次只做一件。
+static HISTORY: Mutex<()> = Mutex::new(());
+static ASSETS: Mutex<()> = Mutex::new(());
+static BOOKMARKS: Mutex<()> = Mutex::new(());
+
+fn hold(lock: &'static Mutex<()>) -> MutexGuard<'static, ()> {
+    lock.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 // 读取文件内容
-#[tauri::command(async)]
 fn read_file(path: String) -> Result<String, String> {
     fs::read_to_string(&path).map_err(|e| e.to_string())
 }
 
 // 写入文件内容；Markdown 文件写入成功后顺带留一份历史快照（manual=true 表示 ⌘S 手动保存，必定留一份）
-#[tauri::command]
 fn write_file(app: tauri::AppHandle, path: String, contents: String, manual: Option<bool>, expected: Option<String>) -> Result<(), String> {
     save_guard::write(Path::new(&path), &contents, expected.as_deref())?;
     if is_markdown(&path) {
@@ -80,6 +93,7 @@ fn snapshot_stamps(dir: &Path) -> Result<Vec<u128>, String> {
 
 fn take_snapshot(app: &tauri::AppHandle, path: &str, contents: &str, force: bool) -> Result<bool, String> {
     let dir = history_dir(app, path).ok_or("无法定位配置目录")?;
+    let _guard = hold(&HISTORY);
     snapshot_into(&dir, path, contents, force)
 }
 
@@ -109,7 +123,6 @@ fn snapshot_into(dir: &Path, path: &str, contents: &str, force: bool) -> Result<
 }
 
 // 恢复历史版本前，先把当前内容强制存一份，恢复错了还能找回来
-#[tauri::command]
 fn snapshot_now(app: tauri::AppHandle, path: String, contents: String) -> Result<bool, String> {
     take_snapshot(&app, &path, &contents, true)
 }
@@ -121,7 +134,6 @@ struct SnapshotInfo {
     preview: Option<String>,
 }
 
-#[tauri::command(async)]
 fn list_history(app: tauri::AppHandle, path: String) -> Result<Vec<SnapshotInfo>, String> {
     let dir = history_dir(&app, &path).ok_or("无法定位配置目录")?;
     Ok(snapshot_stamps(&dir)?.into_iter().map(|ts| {
@@ -135,15 +147,14 @@ fn list_history(app: tauri::AppHandle, path: String) -> Result<Vec<SnapshotInfo>
     }).collect())
 }
 
-#[tauri::command(async)]
 fn read_history(app: tauri::AppHandle, path: String, ts: u64) -> Result<String, String> {
     let dir = history_dir(&app, &path).ok_or("无法定位配置目录")?;
     fs::read_to_string(dir.join(format!("{ts}.md"))).map_err(|e| e.to_string())
 }
 
 // 文件改名/移动后，把它的历史目录一起搬过去（目标已有历史时合并，不覆盖）
-#[tauri::command]
 fn move_history(app: tauri::AppHandle, from: String, to: String) {
+    let _guard = hold(&HISTORY);
     let (Some(a), Some(b)) = (history_dir(&app, &from), history_dir(&app, &to)) else { return };
     if !a.is_dir() || a == b {
         return;
@@ -186,19 +197,18 @@ fn unique_asset_path(doc_path: &str, file_name: &str) -> Result<(PathBuf, String
 }
 
 // 粘贴的图片（base64）存到文档旁 assets/，返回相对路径
-#[tauri::command]
 fn save_image(doc_path: String, file_name: String, data_base64: String) -> Result<String, String> {
     use base64::Engine;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data_base64.as_bytes())
         .map_err(|e| e.to_string())?;
+    let _guard = hold(&ASSETS);
     let (path, rel) = unique_asset_path(&doc_path, &file_name)?;
     fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(rel)
 }
 
 // 图表存为 PNG：写到用户在保存框里选的位置
-#[tauri::command]
 fn write_binary(path: String, data_base64: String) -> Result<(), String> {
     use base64::Engine;
     let bytes = base64::engine::general_purpose::STANDARD
@@ -208,7 +218,6 @@ fn write_binary(path: String, data_base64: String) -> Result<(), String> {
 }
 
 // 拖入的图片文件复制到文档旁 assets/（原文件不动），返回相对路径；非图片返回错误
-#[tauri::command]
 fn copy_image(doc_path: String, src: String) -> Result<String, String> {
     let sp = Path::new(&src);
     let ext = sp.extension().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -216,13 +225,13 @@ fn copy_image(doc_path: String, src: String) -> Result<String, String> {
         return Err("not-image".into());
     }
     let name = sp.file_name().ok_or("无效路径")?.to_string_lossy().to_string();
+    let _guard = hold(&ASSETS);
     let (path, rel) = unique_asset_path(&doc_path, &name)?;
     fs::copy(sp, &path).map_err(|e| e.to_string())?;
     Ok(rel)
 }
 
 // 读取本地图片的原始字节，供阅读模式显示（WebView 不能直接加载本地相对路径）
-#[tauri::command(async)]
 fn read_image(path: String) -> Result<tauri::ipc::Response, String> {
     let ext = Path::new(&path).extension().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
     if !image_ext_ok(&ext) {
@@ -232,7 +241,6 @@ fn read_image(path: String) -> Result<tauri::ipc::Response, String> {
 }
 
 // ---------- ⌘P 快速切换：列出文件夹里的 Markdown 文件（向下两层，最多 300 个） ----------
-#[tauri::command(async)]
 fn list_md_files(dir: String) -> Vec<String> {
     fn walk(dir: &Path, depth: u32, out: &mut Vec<String>) {
         if out.len() >= 300 {
@@ -273,7 +281,6 @@ fn recent_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
 }
 
 // 读取最近打开列表（纯路径数组），读不到就返回空
-#[tauri::command]
 fn load_recent(app: tauri::AppHandle) -> Vec<String> {
     recent_path(&app)
         .and_then(|p| fs::read_to_string(p).ok())
@@ -282,14 +289,10 @@ fn load_recent(app: tauri::AppHandle) -> Vec<String> {
 }
 
 // 保存最近打开列表
-#[tauri::command]
 fn save_recent(app: tauri::AppHandle, mut list: Vec<String>, pinned: Option<Vec<String>>) -> Result<(), String> {
     let path = recent_path(&app).ok_or("无法定位配置目录")?;
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
     let json = serde_json::to_string(&list).map_err(|e| e.to_string())?;
-    fs::write(&path, json).map_err(|e| e.to_string())?;
+    library_store::write_text(&path, &json)?;
     list.extend(pinned.unwrap_or_default());
     sync_bookmarks(&app, &list); // 置顶项不占最近记录的名额，仍保留移动找回书签
     Ok(())
@@ -330,7 +333,6 @@ fn unique_md_path(dir: &Path, stem: &str, skip: Option<&Path>) -> PathBuf {
 }
 
 // 新建：在 dir（为空时用"文稿"文件夹）里建一个空的 .md 文件，绝不覆盖已有文件，返回完整路径
-#[tauri::command]
 fn create_new_file(app: tauri::AppHandle, dir: Option<String>, stem: String) -> Result<String, String> {
     let dir = match dir.filter(|d| Path::new(d).is_dir()) {
         Some(d) => PathBuf::from(d),
@@ -348,7 +350,6 @@ fn create_new_file(app: tauri::AppHandle, dir: Option<String>, stem: String) -> 
 }
 
 // 自动改名：在原目录里改成 stem.md（重名则加 _2…），不覆盖已有文件，返回新路径
-#[tauri::command]
 fn rename_file(from: String, stem: String, expected: String) -> Result<String, String> {
     let from_p = PathBuf::from(&from);
     save_guard::verify(&from_p, &expected)?;
@@ -366,7 +367,6 @@ fn rename_file(from: String, stem: String, expected: String) -> Result<String, S
 }
 
 // 离开一个新建后一个字都没写的文件时，把这个空文件清掉；文件非空则不动
-#[tauri::command]
 fn remove_if_empty(path: String) -> bool {
     match fs::metadata(&path) {
         Ok(m) if m.is_file() && m.len() == 0 => fs::remove_file(&path).is_ok(),
@@ -443,12 +443,7 @@ fn load_bookmarks(app: &tauri::AppHandle) -> BookmarkMap {
 
 fn store_bookmarks(app: &tauri::AppHandle, map: &BookmarkMap) {
     if let Some(p) = bookmarks_path(app) {
-        if let Some(dir) = p.parent() {
-            let _ = fs::create_dir_all(dir);
-        }
-        if let Ok(json) = serde_json::to_string(map) {
-            let _ = fs::write(p, json);
-        }
+        let _ = serde_json::to_string(map).map(|json| library_store::write_text(&p, &json));
     }
 }
 
@@ -459,6 +454,11 @@ fn in_trash(path: &str) -> bool {
 
 /// 只保留列表里的路径；文件还在的重新生成书签（顺带刷新过期书签），已失效的保留旧书签以便日后找回
 fn sync_bookmarks(app: &tauri::AppHandle, list: &[String]) {
+    // 书签只有 macOS 有，其他系统不必逐个访问文件。
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let _guard = hold(&BOOKMARKS);
     let old = load_bookmarks(app);
     let mut map = BookmarkMap::new();
     for p in list {
@@ -486,7 +486,6 @@ struct RecentStatus {
 }
 
 // 检查最近列表：在原处的 exists=true；被移动/改名的经书签找回，给出 newPath；都不行的 exists=false
-#[tauri::command]
 fn resolve_recent(app: tauri::AppHandle, list: Vec<String>) -> Vec<RecentStatus> {
     let map = load_bookmarks(&app);
     let result: Vec<RecentStatus> = list
@@ -503,7 +502,8 @@ fn resolve_recent(app: tauri::AppHandle, list: Vec<String>) -> Vec<RecentStatus>
         .collect();
     // 被找回的条目：把书签挂到新路径下，旧路径的书签也先留着（前端随后 save_recent 会整理）
     if result.iter().any(|r| r.new_path.is_some()) {
-        let mut map = map;
+        let _guard = hold(&BOOKMARKS);
+        let mut map = load_bookmarks(&app); // 检查期间列表可能保存过，重新读取再补
         for r in &result {
             if let Some(np) = &r.new_path {
                 if let Some(b) = map.get(&r.path).cloned() {
@@ -517,7 +517,6 @@ fn resolve_recent(app: tauri::AppHandle, list: Vec<String>) -> Vec<RecentStatus>
 }
 
 // 按文件名在 Spotlight 里找同名 .md：只留文件名完全一致、确实存在、不在废纸篓的，最多 20 条
-#[tauri::command]
 fn search_by_name(name: String) -> Vec<String> {
     // Spotlight 只有 macOS 有；其他系统直接返回空，前端会走「重新定位 / 移除」
     if !cfg!(target_os = "macos") {
@@ -546,23 +545,17 @@ fn draft_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
 }
 
 // 读取草稿（JSON 字符串原样返回给前端解析），没有就返回 None
-#[tauri::command]
 fn load_draft(app: tauri::AppHandle) -> Option<String> {
     draft_path(&app).and_then(|p| fs::read_to_string(p).ok())
 }
 
 // 保存草稿
-#[tauri::command]
 fn save_draft(app: tauri::AppHandle, json: String) -> Result<(), String> {
     let path = draft_path(&app).ok_or("无法定位配置目录")?;
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    fs::write(&path, json).map_err(|e| e.to_string())
+    library_store::write_text(&path, &json)
 }
 
 // 清除草稿
-#[tauri::command]
 fn clear_draft(app: tauri::AppHandle) {
     if let Some(p) = draft_path(&app) {
         let _ = fs::remove_file(p);
@@ -571,6 +564,9 @@ fn clear_draft(app: tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context: tauri::Context = tauri::generate_context!();
+    #[cfg(windows)]
+    rescue::check_previous(&context.config().identifier);
     let builder = tauri::Builder::default();
 
     // Windows / Linux：双击 .md 打开时文件路径在启动参数里；App 已在运行则转给已有窗口
@@ -589,6 +585,10 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(file_open::PendingFile::new(initial_file))
         .manage(lifecycle::CloseWatch::default())
+        .setup(|app| {
+            trace::start(app.handle());
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
                 lifecycle::on_close_requested(window);
@@ -596,33 +596,34 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             caption::set_caption,
-            read_file,
-            write_file,
-            write_binary,
+            commands::read_file,
+            commands::write_file,
+            commands::write_binary,
             file_open::take_pending_file,
             lifecycle::close_ack,
-            load_recent,
-            save_recent,
-            library_store::load_library,
-            library_store::save_library,
-            load_draft,
-            save_draft,
-            clear_draft,
-            create_new_file,
-            rename_file,
-            remove_if_empty,
-            resolve_recent,
-            search_by_name,
-            snapshot_now,
-            list_history,
-            read_history,
-            move_history,
-            save_image,
-            copy_image,
-            read_image,
-            list_md_files
+            commands::load_recent,
+            commands::save_recent,
+            commands::load_library,
+            commands::save_library,
+            commands::load_draft,
+            commands::save_draft,
+            commands::clear_draft,
+            commands::create_new_file,
+            commands::rename_file,
+            commands::remove_if_empty,
+            commands::resolve_recent,
+            commands::search_by_name,
+            commands::snapshot_now,
+            commands::list_history,
+            commands::read_history,
+            commands::move_history,
+            commands::save_image,
+            commands::copy_image,
+            commands::read_image,
+            commands::list_md_files,
+            lifecycle::force_close,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|_app, _event| {
             // macOS：从 Finder 双击 .md 文件时，系统通过 Opened 事件把文件路径传进来（其他系统没有这个事件）

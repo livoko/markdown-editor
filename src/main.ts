@@ -4,6 +4,8 @@ import { conflictChoice, conflictText, detectEol, isConflict, readDisk, withEol,
 import { openQuickSwitch } from "./quickSwitch";
 import { showHistoryDialog, type SnapshotInfo } from "./history";
 import { copyDocument } from "./clipboard";
+import { answerPings, closeSafely, diskWrite, queued } from "./disk";
+import { localImages } from "./localImages";
 import { initThemePicker, type Palette } from "./theme";
 import { chapters, frontMatterLines, initOutline, markChapter, prepareOutline } from "./outline";
 import "./workspace.css";
@@ -502,6 +504,7 @@ function setContent(text: string) {
     nav.querySelector(".document-info")?.remove();
     nav.scrollTop = nav.scrollLeft = 0;
   }
+  images.release(); // 图片占用随文档释放，长时间使用不累积
   historySession?.abort(); // 换文档或重新载入时丢弃旧文档的历史请求
   loadingContent = true;
   // 换成全新的 EditorState：撤销历史一并清空，避免 ⌘Z 退回到上一个文件的内容
@@ -701,6 +704,7 @@ const progress = readingProgress(previewEl, editor, () => currentFilePath, () =>
 const buildOutline = initOutline(previewEl, outlineEl);
 const navigation = initLinkNavigation(previewEl, IS_MAC, requests.begin,
   (path, request, done) => loadPath(path, request, false, done));
+const images = localImages(src => t().imgMissing.replace("{src}", src), () => currentFilePath && dirOf(currentFilePath), joinPath);
 const readingSize = initReadingSize(previewEl, showToast);
 const readFind = initReadFind(previewEl, findPopup.parentElement!, () => lang);
 function documentHeader() {
@@ -734,7 +738,7 @@ function renderPreview() {
   formatTables(previewEl);
   tableActions(previewEl);
   buildOutline(t().outline, metadata);
-  loadLocalImages(previewEl);
+  images.show(previewEl);
   renderExtras(previewEl, lang);
   readFind.refresh();
 }
@@ -847,14 +851,14 @@ async function newFile() {
   const dir = defaultDir();
   let path: string;
   try {
-    path = await invoke<string>("create_new_file", { dir, stem: untitledName() });
+    path = await diskWrite<string>("create_new_file", { dir, stem: untitledName() });
   } catch (e) {
     if (current()) await showError("create", e);
     return;
   }
   if (!current() || previous !== editor.state.doc) {
     if (current()) showToast(t().keptChanges);
-    await invoke("remove_if_empty", { path }).catch(() => false);
+    await diskWrite("remove_if_empty", { path }).catch(() => false);
     return;
   }
   progress.remember();
@@ -900,7 +904,7 @@ function materializeUntitled() {
 async function createUntitled() {
   try {
     const stem = contentStem();
-    const path = await invoke<string>("create_new_file", { dir: defaultDir(), stem });
+    const path = await diskWrite<string>("create_new_file", { dir: defaultDir(), stem });
     currentFilePath = path;
     diskText = "";
     diskEol = "\n";
@@ -927,7 +931,7 @@ async function leaveAutoFile(nextPath: string | null) {
   autoRename = false;
   saveFailed = false;
   if (editor.state.doc.length === 0) {
-    const removed = await invoke<boolean>("remove_if_empty", { path: old }).catch(() => false);
+    const removed = await diskWrite<boolean>("remove_if_empty", { path: old }).catch(() => false);
     if (removed) removeRecent(old);
   }
 }
@@ -961,7 +965,7 @@ async function flushAutoSave(): Promise<void> {
       if (stem !== lastAutoStem) {
         try {
           const from = currentFilePath!;
-          const to = await invoke<string>("rename_file", { from, stem, expected: diskText });
+          const to = await diskWrite<string>("rename_file", { from, stem, expected: diskText });
           lastAutoStem = stem;
           if (to !== from) {
             replaceRecentPath(from, to);
@@ -1165,7 +1169,7 @@ function scheduleDraftSave() {
       return;
     }
     const draft: Draft = { content, seq: untitledSeq, savedAt: Date.now() };
-    invoke("save_draft", { json: JSON.stringify(draft) }).catch(() => {
+    queued("draft", "save_draft", () => ({ json: JSON.stringify(draft) })).catch(() => {
       try {
         localStorage.setItem("draft", JSON.stringify(draft));
       } catch {
@@ -1177,7 +1181,7 @@ function scheduleDraftSave() {
 
 async function clearDraft() {
   cancelDraftSave();
-  await invoke("clear_draft").catch(() => {});
+  await queued("draft", "clear_draft").catch(() => {});
   try {
     localStorage.removeItem("draft");
   } catch {
@@ -1188,7 +1192,7 @@ async function clearDraft() {
 async function loadDraft(): Promise<Draft | null> {
   let raw: string | null = null;
   try {
-    raw = await invoke<string | null>("load_draft");
+    raw = await queued<string | null>("draft", "load_draft");
   } catch {
     raw = localStorage.getItem("draft"); // 非 Tauri 环境回退
   }
@@ -1236,7 +1240,9 @@ async function offerDraftRestore(current: OpenRequest): Promise<boolean> {
 // ---------- 最近打开 ----------
 async function loadRecent() {
   try {
-    recent = await invoke<string[]>("load_recent");
+    const saved = await queued<string[]>("recent", "load_recent");
+    // 读取期间已打开的文件排在最前，不被旧列表盖掉
+    recent = [...recent, ...saved.filter(p => !recent.includes(p))].slice(0, RECENT_MAX);
   } catch {
     // 非 Tauri 环境（如浏览器预览）回退到 localStorage，方便调试
     recent = JSON.parse(localStorage.getItem("recent") || "[]");
@@ -1263,7 +1269,7 @@ function replaceRecentPath(from: string, to: string, keepCurrent = false) {
   navigation.rename(from, to);
   pins.rename(from, to);
   progress.rename(from, to);
-  invoke("move_history", { from, to }).catch(() => {}); // 历史版本跟着文件走
+  queued("history", "move_history", () => ({ from, to })).catch(() => {}); // 历史版本跟着文件走
   recent = recent.filter((p) => p !== to).map((p) => (p === from ? to : p)).filter(p => !pins.has(p));
   missing.delete(from);
   missing.delete(to);
@@ -1503,7 +1509,7 @@ async function showError(op: "open" | "save" | "create" | "img", e: unknown) {
 
 async function persistRecent() {
   try {
-    await invoke("save_recent", { list: recent, pinned: pins.list() });
+    await queued("recent", "save_recent", () => ({ list: recent, pinned: pins.list() }));
   } catch {
     localStorage.setItem("recent", JSON.stringify(recent));
   }
@@ -2197,14 +2203,14 @@ appWindow
     invoke("close_ack").catch(() => {});
     progress.remember();
     requests.begin(); // 关闭或取消关闭时，不再应用之前的读取结果。
-    if (isAutoFile) {
+    const ok = await closeSafely(async () => {
+      if (!isAutoFile) return !isDirty || guardUnsaved(); // 保存 / 不保存 / 取消
       // 新建的文件：把最后几个字存好（存不进去会询问）；空文件清掉
-      if (!(await guardUnsaved())) return event.preventDefault();
+      if (!(await guardUnsaved())) return false;
       await leaveAutoFile(null);
-      return;
-    }
-    if (!isDirty) return;
-    if (!(await guardUnsaved())) event.preventDefault(); // 保存 / 不保存 / 取消
+      return true;
+    });
+    if (!ok) event.preventDefault();
   })
   .catch(() => {});
 
@@ -2266,6 +2272,7 @@ setDirty(false); // 启动时是未命名新文档：保存按钮点亮
 editor.focus();
 loadRecent();
 loadPendingFileOnStartup();
+void answerPings();
 
 // 切回窗口时检查最近列表（文件常在 Finder 里被移动）；2 秒内只查一次
 let lastFocusCheck = 0;
@@ -2279,10 +2286,14 @@ window.addEventListener("focus", () => {
 
 // 切回窗口时核对当前文档：没改过就载入外部版本并留在原处，有改稿就立即提示冲突，不等到保存才发现。
 let diskNotice = "";
+let checking: string | null = null;
 async function checkDisk() {
   const path = currentFilePath, base = diskText, doc = editor.state.doc;
   if (!path || autoSaving || opening) return;
+  if (checking === path) return; // 磁盘很慢时，来回切窗口不重复读同一份文件
+  checking = path;
   const disk = await readDisk(path);
+  if (checking === path) checking = null;
   if (disk === undefined || disk === base || currentFilePath !== path || diskText !== base || editor.state.doc !== doc) return;
   if (!isDirty && autoSaveTimer === undefined) {
     if (disk === null) return; // 文件不在了由最近列表标出，等真正保存时再处理
@@ -2554,70 +2565,6 @@ try {
     .catch(() => {});
 } catch {
   /* 非 Tauri 环境 */
-}
-
-// 阅读模式：本地图片（相对路径 / 绝对路径 / file://）从磁盘读出来再显示
-const imageCache = new Map<string, string>();
-function resolveLocalSrc(src: string): string | null {
-  if (/^(https?:|data:|blob:|mailto:)/i.test(src)) return null;
-  let p: string;
-  try {
-    p = decodeURI(src.replace(/^file:\/\//i, ""));
-  } catch {
-    p = src;
-  }
-  p = p.split(/[?#]/)[0].replace(/^\/([A-Za-z]:)/, "$1"); // file:///C:/… → C:/…
-  const isAbs = p.startsWith("/") || /^[A-Za-z]:[\\/]/.test(p) || p.startsWith("\\\\");
-  if (!isAbs) {
-    if (!currentFilePath) return null;
-    p = joinPath(dirOf(currentFilePath), p);
-  }
-  // 规范化 . 和 ..；Windows 路径（盘符 / 网络共享）用 \ 拼回去
-  const drive = /^[A-Za-z]:/.exec(p)?.[0] ?? (p.startsWith("\\\\") ? "\\" : "");
-  const parts: string[] = [];
-  for (const seg of p.slice(drive.length).split(/[\\/]/)) {
-    if (seg === "" || seg === ".") continue;
-    if (seg === "..") parts.pop();
-    else parts.push(seg);
-  }
-  return drive ? `${drive}\\${parts.join("\\")}` : "/" + parts.join("/");
-}
-
-function imageMime(path: string): string {
-  const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  if (ext === "svg") return "image/svg+xml";
-  if (ext === "jpg") return "image/jpeg";
-  return `image/${ext}`;
-}
-
-function loadLocalImages(root: HTMLElement) {
-  root.querySelectorAll<HTMLImageElement>("img").forEach((img) => {
-    const src = img.getAttribute("src") || "";
-    const path = resolveLocalSrc(src);
-    if (!path) return;
-    const cached = imageCache.get(path);
-    if (cached) {
-      img.src = cached;
-      return;
-    }
-    img.removeAttribute("src"); // 避免 WebView 去 App 内部找这张图
-    img.classList.add("img-loading");
-    invoke<ArrayBuffer>("read_image", { path })
-      .then((buf) => {
-        const url = URL.createObjectURL(new Blob([buf], { type: imageMime(path) }));
-        imageCache.set(path, url);
-        img.src = url;
-      })
-      .catch(() => {
-        // 裂图看不出是什么：换成一行说明，写出找不到的图片路径
-        const note = document.createElement("span");
-        note.className = "img-missing-note";
-        note.textContent = t().imgMissing.replace("{src}", src);
-        note.title = path;
-        img.replaceWith(note);
-      })
-      .finally(() => img.classList.remove("img-loading"));
-  });
 }
 
 // =====================================================================

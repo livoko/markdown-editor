@@ -18,22 +18,24 @@ fn read_value(path: &Path) -> Option<serde_json::Value> {
 }
 
 // 先写临时文件再替换，写到一半退出也不会留下半截配置。
-fn write_value(path: &Path, value: &serde_json::Value) -> Result<(), String> {
+pub fn write_text(path: &Path, text: &str) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_string(value).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    fs::write(&tmp, text).map_err(|e| e.to_string())?;
     fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
+fn write_value(path: &Path, value: &serde_json::Value) -> Result<(), String> {
+    write_text(path, &serde_json::to_string(value).map_err(|e| e.to_string())?)
+}
+
 // 文件不存在返回 null，前端据此把旧版 WebView 存储迁移过来。
-#[tauri::command]
 pub fn load_library(app: tauri::AppHandle, key: String) -> Result<serde_json::Value, String> {
     Ok(read_value(&file_for(&app, &key)?).unwrap_or(serde_json::Value::Null))
 }
 
-#[tauri::command]
 pub fn save_library(app: tauri::AppHandle, key: String, value: serde_json::Value) -> Result<(), String> {
     write_value(&file_for(&app, &key)?, &value)
 }
